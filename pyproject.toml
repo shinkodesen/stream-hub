@@ -14,6 +14,17 @@ dependencies = [
     "websockets>=13",
 ]
 
+[project.optional-dependencies]
+# Voice transcription (Phase 3). Large: faster-whisper, PortAudio and the CUDA
+# libraries. Install with `uv sync --extra transcription`.
+transcription = [
+    "faster-whisper>=1.1",
+    "sounddevice>=0.5",
+    "numpy>=1.26",
+    "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'win32' or sys_platform == 'linux'",
+    "nvidia-cudnn-cu12>=9.1,<10; sys_platform == 'win32' or sys_platform == 'linux'",
+]
+
 [project.scripts]
 stream-hub = "stream_hub.__main__:main"
 
@@ -22,6 +33,8 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     "httpx>=0.27",
+    # The transcription pipeline's tests feed it fake audio as numpy arrays.
+    "numpy>=1.26",
 ]
 
 [build-system]

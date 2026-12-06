@@ -214,8 +214,94 @@ class ChatSettings(SectionModel):
     )
 
 
+TRANSCRIPTION_MODELS = ("large-v3-turbo", "large-v3", "distil-large-v3")
+
+
 class TranscriptionSettings(SectionModel):
-    # Microphone, model and GPU settings arrive with the transcription worker in Phase 3.
+    enabled: bool = Field(
+        False,
+        title="Enable transcription",
+        description="Transcribe your microphone while Stream Hub runs. Turning it off stops the transcriber and frees GPU memory.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    # Picked from a device list on the settings page, so not a plain text box.
+    input_device: str = Field(
+        "",
+        title="Microphone",
+        description="The input to transcribe. Empty uses the Windows default input.",
+        json_schema_extra=_meta("reconnect", hidden=True),
+    )
+    model: Literal["large-v3-turbo", "large-v3", "distil-large-v3"] = Field(
+        "large-v3-turbo",
+        title="Model",
+        description="Downloaded the first time it's used. Bigger models are more accurate but use more GPU memory.",
+        json_schema_extra=_meta(
+            "reconnect",
+            labels={
+                "large-v3-turbo": "Large v3 Turbo (recommended, about 2 GB of GPU memory)",
+                "large-v3": "Large v3 (most accurate, about 4 GB of GPU memory)",
+                "distil-large-v3": "Distil Large v3 (English only, about 2 GB of GPU memory)",
+            },
+        ),
+    )
+    device: Literal["auto", "cuda", "cpu"] = Field(
+        "auto",
+        title="Run on",
+        description="If the GPU can't be used, the transcriber falls back to the CPU with the smaller small.en model.",
+        json_schema_extra=_meta(
+            "reconnect",
+            labels={
+                "auto": "Automatic (NVIDIA GPU if available)",
+                "cuda": "NVIDIA GPU (CUDA)",
+                "cpu": "CPU (small model, less accurate)",
+            },
+        ),
+    )
+    language: str = Field(
+        "en",
+        title="Language",
+        description="Two-letter code, like en or de. Leave empty to detect it for each phrase.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    hide_no_speech_above: float = Field(
+        0.6,
+        ge=0.0,
+        le=1.0,
+        title="Hide if no-speech chance is above",
+        description="From 0 to 1. Segments that are probably not speech are hidden from the feed and text files. Applies to new segments.",
+        json_schema_extra=_meta(),
+    )
+    hide_logprob_below: float = Field(
+        -1.0,
+        ge=-5.0,
+        le=0.0,
+        title="Hide if confidence is below",
+        description="Average log probability, from -5 to 0. Closer to 0 hides more. Applies to new segments.",
+        json_schema_extra=_meta(),
+    )
+    beam_size: int = Field(
+        5, ge=1, le=10, title="Beam size (advanced)",
+        description="Higher can be slightly more accurate but slower.", json_schema_extra=_meta("reconnect"),
+    )
+    vad_threshold: float = Field(
+        0.5, ge=0.1, le=0.9, title="Speech detection threshold (advanced)",
+        description="From 0.1 to 0.9. Higher ignores more background noise but can miss quiet speech.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    min_silence_ms: int = Field(
+        500, ge=100, le=3000, title="Pause that ends a phrase (ms, advanced)",
+        json_schema_extra=_meta("reconnect"),
+    )
+    max_segment_seconds: int = Field(
+        30, ge=5, le=30, title="Longest phrase (seconds, advanced)",
+        description="Longer speech without a pause is split at this length.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    condition_on_previous_text: bool = Field(
+        True, title="Use the previous phrase as context (advanced)",
+        description="Usually improves accuracy. Turn off if the transcript starts repeating itself.",
+        json_schema_extra=_meta("reconnect"),
+    )
     save_text_files: bool = Field(
         True,
         title="Save transcripts as text files",
@@ -240,6 +326,14 @@ class TranscriptionSettings(SectionModel):
         description="When you're not live, save your transcript to a file per day instead of skipping it.",
         json_schema_extra=_meta(),
     )
+
+    @field_validator("language")
+    @classmethod
+    def _language_code(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value and not (2 <= len(value) <= 3 and value.isalpha()):
+            raise ValueError("Enter a two-letter language code like en, or leave it empty")
+        return value
 
     @field_validator("text_folder")
     @classmethod
@@ -289,7 +383,7 @@ SECTIONS: list[SectionSpec] = [
         "Transcription",
         3,
         TranscriptionSettings,
-        description="Transcript text files. Microphone, model and GPU settings arrive in Phase 3.",
+        description="Voice transcription on your GPU, and transcript text files.",
     ),
     SectionSpec(
         "data", "Data", 1, DataSettings, description="Retention, backups and export defaults."

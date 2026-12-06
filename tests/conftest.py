@@ -1,0 +1,31 @@
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from stream_hub.app import create_app
+from stream_hub.config import Bootstrap
+from stream_hub.secret_store import MemorySecretStore
+
+LOCAL = ("127.0.0.1", 50000)
+BASE_URL = "http://127.0.0.1:3000"
+# Starlette's WebSocket test session always sends "host: testserver"; send a real one.
+WS_HEADERS = {"host": "127.0.0.1:3000"}
+
+
+@pytest.fixture
+def bootstrap(tmp_path: Path) -> Bootstrap:
+    return Bootstrap(path=tmp_path / "stream-hub.toml", data_dir=tmp_path / "data")
+
+
+@pytest.fixture
+def secrets() -> MemorySecretStore:
+    return MemorySecretStore()
+
+
+@pytest.fixture
+def client(bootstrap: Bootstrap, secrets: MemorySecretStore) -> Iterator[TestClient]:
+    app = create_app(bootstrap, secrets=secrets)
+    with TestClient(app, base_url=BASE_URL, client=LOCAL) as c:
+        yield c

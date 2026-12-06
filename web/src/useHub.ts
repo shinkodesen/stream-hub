@@ -1,0 +1,110 @@
+import { useEffect, useState } from 'react'
+import type { ConnectorStatus, HubEvent, LiveState, Snapshot } from './types'
+
+const MAX_FEED = 500
+
+export interface HubState {
+  connected: boolean
+  ready: boolean
+  version: string
+  feed: HubEvent[]
+  status: Record<string, ConnectorStatus>
+  live: LiveState
+  restartRequired: string[]
+  wizardCompleted: boolean
+}
+
+const initial: HubState = {
+  connected: false,
+  ready: false,
+  version: '',
+  feed: [],
+  status: {},
+  live: { platforms: {}, session_id: null, session_started_at: null },
+  restartRequired: [],
+  wizardCompleted: true,
+}
+
+type Message =
+  | { type: 'hello'; data: Snapshot }
+  | { type: 'event'; data: HubEvent }
+  | { type: 'status'; data: ConnectorStatus }
+  | { type: 'live_state'; data: LiveState }
+  | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
+
+/** Insert keeping time order. Voice segments can arrive after newer chat. */
+function insertSorted(feed: HubEvent[], e: HubEvent): HubEvent[] {
+  if (feed.some((f) => f.id === e.id)) return feed
+  let i = feed.length
+  while (i > 0 && feed[i - 1].ts > e.ts) i--
+  const next = [...feed.slice(0, i), e, ...feed.slice(i)]
+  return next.length > MAX_FEED ? next.slice(next.length - MAX_FEED) : next
+}
+
+function reduce(state: HubState, msg: Message): HubState {
+  switch (msg.type) {
+    case 'hello':
+      return {
+        ...state,
+        ready: true,
+        version: msg.data.version,
+        feed: msg.data.feed,
+        status: Object.fromEntries(msg.data.status.map((s) => [s.name, s])),
+        live: msg.data.live,
+        restartRequired: msg.data.restart_required,
+        wizardCompleted: msg.data.wizard_completed,
+      }
+    case 'event':
+      return { ...state, feed: insertSorted(state.feed, msg.data) }
+    case 'status':
+      return { ...state, status: { ...state.status, [msg.data.name]: msg.data } }
+    case 'live_state':
+      return { ...state, live: msg.data }
+    case 'settings.changed':
+      return {
+        ...state,
+        restartRequired: msg.data.restart_required,
+        wizardCompleted:
+          msg.data.section === 'wizard' ? Boolean(msg.data.values.completed) : state.wizardCompleted,
+      }
+    default:
+      return state
+  }
+}
+
+export function useHub(): HubState {
+  const [state, setState] = useState<HubState>(initial)
+
+  useEffect(() => {
+    let ws: WebSocket | null = null
+    let closed = false
+    let retry = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const connect = () => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+      ws = new WebSocket(`${proto}://${location.host}/ws`)
+      ws.onopen = () => {
+        retry = 0
+        setState((s) => ({ ...s, connected: true }))
+      }
+      ws.onmessage = (m) => {
+        const msg = JSON.parse(m.data as string) as Message
+        setState((s) => reduce(s, msg))
+      }
+      ws.onclose = () => {
+        setState((s) => ({ ...s, connected: false }))
+        if (!closed) timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++))
+      }
+    }
+
+    connect()
+    return () => {
+      closed = true
+      clearTimeout(timer)
+      ws?.close()
+    }
+  }, [])
+
+  return state
+}

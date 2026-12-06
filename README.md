@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** planning. No code yet. See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phase 1 (foundation) complete: server, event bus, database, settings page, setup wizard shell and dashboard with fake events. Platform connections come next. See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -48,18 +48,38 @@ Transcriber (GPU) ──┘   (separate process)
 
 ## Getting started
 
-*Coming in Phase 1.* The intended workflow:
+Install [uv](https://docs.astral.sh/uv/) (`pip install uv` works) and Node.js, then from the project folder:
 
 ```powershell
-uv sync
+cd web
+npm install
+npm run build
+cd ..
 uv run stream-hub
 ```
 
-Then open http://localhost:3000. The first-run wizard walks you through connecting each service.
+The dashboard opens at http://localhost:3000. On first run the setup wizard walks you through connecting each service. Use the **Fake events** panel on the dashboard to try the feed without going live.
+
+- **Data** (database, logs, backups) is stored in `%LOCALAPPDATA%\StreamHub` by default.
+- **Bootstrap config** (`stream-hub.toml`) is created in the folder you run from. It holds only the bind address, port and data folder; everything else is on the settings page.
+- **Secrets** go in Windows Credential Manager under `stream-hub`.
+- `uv run stream-hub --no-browser` starts without opening the browser.
+
+### Development
+
+```powershell
+uv run pytest
+```
+
+```powershell
+cd web; npm run dev
+```
+
+`npm run dev` serves the UI with hot reload on http://localhost:5173 and proxies the API to a hub running on port 3000.
 
 ## Roadmap
 
-1. Foundation: server, event bus, database, settings, dashboard shell
+1. ~~Foundation: server, event bus, database, settings, dashboard shell~~ ✅
 2. Twitch + Streamer.bot
 3. OBS
 4. Touch Portal

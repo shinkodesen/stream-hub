@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / frontend build
+web/node_modules/
+src/stream_hub/static/
+
+# Local config and data
+stream-hub.toml
+*.db
+*.db-wal
+*.db-shm
+logs/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

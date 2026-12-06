@@ -26,7 +26,7 @@ export function Timeline() {
   return (
     <section className="card">
       <h2>Sessions</h2>
-      <p className="muted">The full session timeline with search and export arrives in Phase 6.</p>
+      <p className="muted">The full session timeline with search and export arrives in Phase 3.</p>
       {folder && (
         <div className="button-row transcript-folder">
           <span className="muted small">

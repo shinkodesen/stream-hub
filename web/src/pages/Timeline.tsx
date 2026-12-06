@@ -5,15 +5,39 @@ import type { SessionRow } from '../types'
 
 export function Timeline() {
   const [sessions, setSessions] = useState<SessionRow[] | null>(null)
+  const [folder, setFolder] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     api<SessionRow[]>('/api/sessions').then(setSessions)
+    api<{ folder: string }>('/api/transcripts').then((r) => setFolder(r.folder))
   }, [])
+
+  const saveTranscript = async (id: number) => {
+    setNotice(null)
+    try {
+      const r = await api<{ name: string }>(`/api/sessions/${id}/transcript-file`, { method: 'POST' })
+      setNotice(`Saved ${r.name}`)
+    } catch (e) {
+      setNotice((e as Error).message)
+    }
+  }
 
   return (
     <section className="card">
       <h2>Sessions</h2>
       <p className="muted">The full session timeline with search and export arrives in Phase 6.</p>
+      {folder && (
+        <div className="button-row transcript-folder">
+          <span className="muted small">
+            Transcripts are saved to <code>{folder}</code>
+          </span>
+          <button className="btn btn-small" onClick={() => void api('/api/transcripts/open', { method: 'POST' })}>
+            Open folder
+          </button>
+        </div>
+      )}
+      {notice && <p className="notice small">{notice}</p>}
       {sessions === null ? (
         <p className="muted">Loading…</p>
       ) : sessions.length === 0 ? (
@@ -29,6 +53,7 @@ export function Timeline() {
               <th className="num">Chat</th>
               <th className="num">Events</th>
               <th className="num">Voice</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -41,6 +66,13 @@ export function Timeline() {
                 <td className="num">{s.chat_count}</td>
                 <td className="num">{s.event_count}</td>
                 <td className="num">{s.transcript_count}</td>
+                <td className="num">
+                  {s.transcript_count > 0 && (
+                    <button className="btn btn-small" onClick={() => void saveTranscript(s.id)} title="Rewrite this session's transcript file">
+                      Save transcript
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

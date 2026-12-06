@@ -20,7 +20,7 @@ const initial: HubState = {
   version: '',
   feed: [],
   status: {},
-  live: { platforms: {}, session_id: null, session_started_at: null },
+  live: { platforms: {}, unconfirmed: [], session_id: null, session_started_at: null },
   restartRequired: [],
   wizardCompleted: true,
 }

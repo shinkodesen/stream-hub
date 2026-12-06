@@ -68,6 +68,7 @@ a { color: var(--accent); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #0b1530; font-weight: 600; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn-ghost:hover { color: var(--text); border-color: var(--border); }
+.transcript-folder { align-items: center; }
 .button-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .chips { display: flex; gap: 6px; margin-left: auto; }
 .chip { background: transparent; color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
@@ -118,6 +119,7 @@ a { color: var(--accent); }
 .live-badge { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-3); font-size: 12px; }
 .live-badge.on.twitch { background: var(--twitch-bg); color: var(--twitch); border-color: var(--twitch); }
 .live-badge.on.youtube { background: var(--youtube-bg); color: var(--youtube); border-color: var(--youtube); }
+.live-badge.checking { border-style: dashed; }
 .live-text { color: var(--ok); }
 .fake-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 

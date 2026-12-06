@@ -109,20 +109,39 @@ function Feed({ feed }: { feed: HubEvent[] }) {
   )
 }
 
+function LiveBadge({ label, cls, live, checking }: { label: string; cls: string; live: boolean; checking: boolean }) {
+  const text = !live ? 'offline' : checking ? 'live (checking…)' : 'live'
+  return (
+    <span
+      className={`live-badge${live ? ` on ${cls}` : ''}${checking ? ' checking' : ''}`}
+      title={checking ? 'Restored after a restart. Waiting for the platform to confirm it is still live.' : undefined}
+    >
+      {label} {text}
+    </span>
+  )
+}
+
 function LiveCard({ hub }: { hub: HubState }) {
-  const { platforms, session_started_at } = hub.live
+  const { platforms, unconfirmed = [], session_started_at } = hub.live
+  const ytKey = platforms.youtube ? 'youtube' : 'youtube-vertical'
   return (
     <section className="card">
       <h2>Live</h2>
       <div className="live-badges">
-        <span className={`live-badge${platforms.twitch ? ' on twitch' : ''}`}>Twitch {platforms.twitch ? 'live' : 'offline'}</span>
-        <span className={`live-badge${platforms.youtube || platforms['youtube-vertical'] ? ' on youtube' : ''}`}>
-          YouTube {platforms.youtube || platforms['youtube-vertical'] ? 'live' : 'offline'}
-        </span>
+        <LiveBadge label="Twitch" cls="twitch" live={Boolean(platforms.twitch)} checking={unconfirmed.includes('twitch')} />
+        <LiveBadge
+          label="YouTube"
+          cls="youtube"
+          live={Boolean(platforms.youtube || platforms['youtube-vertical'])}
+          checking={unconfirmed.includes(ytKey)}
+        />
       </div>
       <p className="muted small">
         {session_started_at ? `Session started at ${formatTime(session_started_at)}` : 'No session in progress'}
       </p>
+      {unconfirmed.length > 0 && (
+        <p className="warn small">Resumed after a restart. Waiting for the platforms to confirm they're still live.</p>
+      )}
     </section>
   )
 }

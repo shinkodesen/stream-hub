@@ -189,6 +189,29 @@ function LogsPanel() {
   )
 }
 
+function TranscriptPanel() {
+  const [info, setInfo] = useState<{ enabled: boolean; folder: string } | null>(null)
+  useEffect(() => {
+    api<{ enabled: boolean; folder: string }>('/api/transcripts').then(setInfo)
+  }, [])
+  if (!info) return null
+  return (
+    <div className="subpanel">
+      <h3>Transcript files</h3>
+      <dl className="kv">
+        <dt>Folder</dt>
+        <dd><code>{info.folder}</code></dd>
+      </dl>
+      <div className="button-row">
+        <button type="button" className="btn btn-small" onClick={() => void api('/api/transcripts/open', { method: 'POST' })}>
+          Open folder
+        </button>
+      </div>
+      <p className="muted small">To rewrite a past session's file, use Save transcript on the Timeline page.</p>
+    </div>
+  )
+}
+
 interface DataInfo {
   db_path: string
   db_size: number
@@ -330,6 +353,7 @@ export function Settings({ restartRequired, onRunWizard }: { restartRequired: st
                   </>
                 )}
                 {section.id === 'data' && <DataPanel />}
+                {section.id === 'transcription' && <TranscriptPanel key={`tr-${formKey}`} />}
               </>
             ) : (
               <div className="placeholder">

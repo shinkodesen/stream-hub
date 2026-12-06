@@ -135,6 +135,7 @@ class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = path
         self._conn: aiosqlite.Connection | None = None
+        self._backup_lock = asyncio.Lock()  # backups share a temporary file name
 
     @property
     def conn(self) -> aiosqlite.Connection:
@@ -446,7 +447,13 @@ class Database:
         Uses VACUUM INTO rather than SQLite's backup API: Python's backup()
         retries forever while either file is busy (a new file being scanned
         by antivirus is enough), which stalled the whole database. VACUUM INTO
-        runs on this connection, honours the busy timeout and fails cleanly.
+        honours the busy timeout and fails cleanly.
+
+        It runs on a separate, short-lived connection. Every write here is an
+        execute followed by an awaited commit, so on the main connection a
+        backup could land between the two and fail with "cannot VACUUM from
+        within a transaction". A second connection sees only committed data
+        (WAL lets it read while the main connection writes).
 
         It writes to a temporary name first, so a failed backup never leaves a
         partial file that looks like a real one. Cancelling (e.g. shutting
@@ -462,13 +469,21 @@ class Database:
             raise
 
     async def _vacuum_into(self, target: Path) -> None:
+        async with self._backup_lock:
+            await self._vacuum_into_locked(target)
+
+    async def _vacuum_into_locked(self, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(target.name + ".partial")
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
         try:
-            await self.conn.commit()  # VACUUM can't run inside a transaction
-            await self.conn.execute("VACUUM INTO ?", (str(tmp),))
+            if str(self.path) == ":memory:":
+                await self.conn.commit()  # no other connection can see it
+                await self.conn.execute("VACUUM INTO ?", (str(tmp),))
+            else:
+                async with aiosqlite.connect(self.path, timeout=30) as conn:
+                    await conn.execute("VACUUM INTO ?", (str(tmp),))
             tmp.replace(target)
         finally:
             with contextlib.suppress(OSError):

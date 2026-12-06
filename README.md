@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). Phase 4 (OBS) is built too: a dashboard OBS card with scene buttons, mic mute and meter, stream, recording and replay controls, and dropped-frame, lag and CPU warnings. It's tested against a fake obs-websocket server and hasn't been checked against a real OBS yet. See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). Phase 4 (OBS) is built too: a dashboard OBS card with scene buttons, mic mute and meter, stream, recording and replay controls, and dropped-frame, lag and CPU warnings. It's tested against a fake obs-websocket server and hasn't been checked against a real OBS yet. Phase 5 (Touch Portal) is built: a downloadable plugin with deck actions (scenes, sources, mic, stream, recording, replay, chat, Streamer.bot actions, timestamps), live states and events. It's tested against a fake Touch Portal server and hasn't been checked against the real Touch Portal yet. See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -47,6 +47,7 @@ Transcriber (GPU) ──┘   (separate process)
 - A **Google Cloud project** with the YouTube Data API v3 enabled and a Desktop OAuth client. Set the consent screen to **In production** so refresh tokens don't expire after 7 days.
 - A **Streamer.bot action** named `Hub: Send Chat` (setup steps are under Settings, Streamer.bot)
 - **OBS WebSocket server** turned on with a password (OBS: Tools, WebSocket Server Settings). Save the password under Settings, OBS.
+- Optional: the **Stream Hub plugin for Touch Portal**. Download `StreamHub.tpp` from Settings, Touch Portal, import it in Touch Portal (Settings, Import plug-in), then turn on Connect to Touch Portal. The plugin has no program of its own: Stream Hub connects to Touch Portal by itself whenever both are running.
 
 ## Getting started
 
@@ -79,9 +80,9 @@ cd web; npm run dev
 
 `npm run dev` serves the UI with hot reload on http://localhost:5173 and proxies the API to a hub running on port 3000.
 
-Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock) `STREAM_HUB_STREAMERBOT_URL` and `STREAM_HUB_OBS_URL`.
+Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock) `STREAM_HUB_STREAMERBOT_URL`, `STREAM_HUB_OBS_URL` and `STREAM_HUB_TOUCHPORTAL_ADDR` (`host:port`).
 
-OBS controls are also available over REST for Touch Portal's HTTP action, for example `POST /api/obs/scene` with `{"scene": "Game"}` or `POST /api/obs/mute` with no body to toggle the mic. The full list is in [PLAN.md](PLAN.md#10-obs-obs-websocket-v5) and at `/api/docs`.
+OBS controls are also available over REST for Touch Portal's HTTP action, for example `POST /api/obs/scene` with `{"scene": "Game"}` or `POST /api/obs/mute` with no body to toggle the mic. Chat, Streamer.bot actions and timestamps work the same way: `POST /api/chat/send` with `{"message": "brb"}`, `POST /api/streamerbot/action` with `{"action": "Shoutout"}`, and `POST /api/markers` with `{"label": "Big play"}`. The full list is in [PLAN.md](PLAN.md#10-obs-obs-websocket-v5), [PLAN.md §11](PLAN.md#11-touch-portal) and at `/api/docs`.
 
 ## Roadmap
 
@@ -89,7 +90,7 @@ OBS controls are also available over REST for Touch Portal's HTTP action, for ex
 2. ~~Twitch + Streamer.bot: sign-in, chat and events, replies as your bot~~ ✅ (awaiting a live check)
 3. Transcription and session timeline
 4. ~~OBS: scenes, sources, mic mute and meter, stream and recording, stats warnings~~ ✅ (awaiting a check against real OBS)
-5. Touch Portal
+5. ~~Touch Portal: plugin with actions, states and events~~ ✅ (awaiting a check against real Touch Portal)
 6. YouTube
 7. Polish
 

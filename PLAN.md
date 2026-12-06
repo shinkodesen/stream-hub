@@ -57,7 +57,7 @@ A locally hosted streaming companion app that runs on the streaming PC. It merge
 │                         ▼                                                             │
 │                   Event Bus (typed pydantic events) ──► SQLite                        │
 │                         ▲                                                             │
-│  Transcription bridge ──┘◄── multiprocessing queue ◄── Transcription worker process   │
+│  Transcription bridge ──┘◄── JSON lines on stdout ◄── Transcription worker process   │
 │                                                        (GPU, faster-whisper)          │
 │                                                                                       │
 │  FastAPI: /dashboard  /timeline  /settings  /api/*  /auth/*  /ws   (127.0.0.1:3000)    │
@@ -65,7 +65,7 @@ A locally hosted streaming companion app that runs on the streaming PC. It merge
 ```
 
 - **One command:** `uv run stream-hub` starts everything.
-- **Transcription runs in a separate OS process,** started and supervised by the main app (auto-restart). This keeps GPU and CPU work from blocking the event loop.
+- **Transcription runs in a separate OS process,** started and supervised by the main app (auto-restart). This keeps GPU and CPU work from blocking the event loop. It speaks JSON lines over stdout (see `transcription/protocol.py`).
 - **Connectors** share one interface: `start()`, `stop()`, `status`, and a reaction to settings changes. Each uses exponential-backoff reconnects and reports its status on the bus.
 - **The dashboard** is the only WebSocket client. It receives the event stream and sends commands.
 
@@ -242,9 +242,22 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - Voice outside a session goes to a daily file (`2026-12-06_no-session.txt`), if enabled.
 - Default folder: `transcripts` inside the data folder. A session's file can be rewritten from the database from the Timeline page.
 
-**Optional mic recording**
+**Optional mic recording** (not built yet; left out of Phase 3)
 - Saves your mic audio per session as Opus or FLAC.
 - Lets you re-transcribe later with a different model, replacing that session's segments. Timestamps stay correct because they're based on sample offsets.
+
+**As built (Phase 3)**
+- **Install:** the heavy libraries are an optional extra, `uv sync --extra transcription` (faster-whisper with its bundled Silero VAD, sounddevice, numpy, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`). Without it the hub runs normally and the transcription status says how to install it. The model downloads the first time the worker starts.
+- **Process:** the hub runs `python -m stream_hub.transcription.worker` and sends its config as one JSON line on stdin. The worker answers with JSON lines on stdout (`loading`, `ready`, `processing`, `segment`, `idle`, `error`); logs go to stderr and into the hub's log. The hub stops it by ending the process, which frees VRAM straight away; there's nothing in it to save. The worker exits by itself if the hub process dies. It doesn't keep reading stdin, because on Windows a thread blocked on a pipe stalls DLL loading in other threads.
+- **Capture:** 16 kHz mono, or the device's own rate resampled to 16 kHz when it can't do 16 kHz (WASAPI usually can't). Devices are saved by "name (host API)", since indexes change.
+- **Phrases:** every 0.5 s Silero VAD runs over a rolling buffer (at most ~30 s). A speech region is finished when enough silence follows it or the next region starts; it's cut out with 200 ms padding. Speech longer than the maximum is cut there.
+- **Timestamps:** the anchor is re-synced every 60 s to the median of recent (sample offset, ADC wall time) observations, and reset when audio is lost. Lost audio advances the sample offset, so later times stay right.
+- **Decoding:** `beam_size`, `language`, `word_timestamps=True`, `vad_filter=False`. "Condition on previous text" passes the previous phrase as the prompt, since each phrase is transcribed separately.
+- **GPU fallback:** no CUDA device, a failed load or a failed warm-up on one second of silence each fall back to CPU `small.en` (`small` for other languages) with a warning in the status. If the worker process dies during the GPU warm-up (a broken CUDA install can crash it outright), the hub restarts it on the CPU instead of crash-looping.
+- **Hiding:** `no_speech_prob` above the "no-speech" threshold (default 0.6) or `avg_logprob` below the "confidence" threshold (default −1.0) sets `hidden: true`. Hidden segments are stored and shown on request (dashboard chip, timeline toggle), and skipped in text files.
+- **Placeholder:** a `transcription` notice (`{processing, since}`) drives the feed's "Transcribing…" row.
+- **Settings page helpers:** the microphone list and GPU check run in a short-lived probe process (`python -m stream_hub.transcription.probe devices|gpu`) with a timeout, so the hub never loads PortAudio or CUDA.
+- **Not checked yet on real hardware:** a real microphone, a real NVIDIA GPU, CUDA wheel loading on Windows and model downloads. Everything is tested with a fake audio source, fake VAD and fake engine.
 
 ---
 
@@ -398,12 +411,12 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 
 **6. Transcription**
 - **Enable transcription** (master switch; turning it off stops the worker and frees VRAM)
-- auto-start: always, only while live, or manual
+- auto-start: always, only while live, or manual (not built; it runs whenever enabled)
 - show voice in live feed (on/off)
 - **Transcript text files** (available now): on/off, folder, timestamps on/off, save voice outside a stream to a daily file
-- microphone device with a live level meter and refresh
-- model (with VRAM estimate and Download button)
-- device and compute type, plus a GPU check (name, CUDA status, free VRAM)
+- microphone device with refresh (the live level meter isn't built)
+- model (with VRAM estimate; the Download button isn't built, the model downloads on first start)
+- device (auto, CUDA, CPU; compute type is float16 on the GPU and int8 on the CPU), plus a GPU check (name, CUDA status, free VRAM)
 - language
 - **Advanced:**
   - beam size
@@ -411,8 +424,8 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
   - minimum silence to end a segment
   - maximum segment length
   - condition on previous text
-  - low-confidence hiding threshold
-- **Mic recording:** on/off, format, folder, retention
+  - low-confidence hiding thresholds (no-speech probability and average log probability)
+- **Mic recording:** on/off, format, folder, retention (not built)
 
 **7. Chat feed**
 - bot messages: show, dim or hide
@@ -489,7 +502,9 @@ stream-hub/
     settings/                   # pydantic section models, SettingsService
     auth/       twitch.py  youtube.py
     connectors/ twitch.py  youtube.py  obs.py  touchportal.py  streamerbot.py
-    transcription/ worker.py  bridge.py  audio.py
+    transcription/ worker.py  bridge.py  connector.py  protocol.py  audio.py  clock.py
+                   segmenter.py  engine.py  gpu.py  pipeline.py  probe.py  fakes.py
+    timeline.py                 # timeline filters, time display, exports
     api/        routes.py  ws.py  settings.py  timeline.py
     automations/ rules.py
     static/                     # built frontend
@@ -513,6 +528,8 @@ stream-hub/
 | **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
 | **6. YouTube** | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
 | **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |
+
+**Phase 3 status:** built, and tested with fake audio, a fake VAD and a fake speech engine. Not yet checked with a real microphone and NVIDIA GPU. Optional mic recording and re-transcription were left out.
 
 ---
 

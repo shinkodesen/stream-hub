@@ -15,6 +15,7 @@ from ..fake import FAKE_KINDS, make_fake
 from ..logging_setup import tail
 from ..secret_store import KNOWN_SECRETS, secret_status
 from ..settings import SettingsError
+from ..startup import StartupError
 
 if TYPE_CHECKING:
     from ..app import Hub
@@ -93,6 +94,25 @@ async def open_transcripts(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
 async def restart(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     hub.request_restart()
     return {"ok": True}
+
+
+# ----- start with Windows ------------------------------------------------------
+
+
+@router.get("/startup")
+async def startup_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    return hub.startup.info()
+
+
+@router.put("/startup", dependencies=[Depends(require_local)])
+async def set_startup(enabled: bool = Body(..., embed=True), hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    """Add Stream Hub to (or remove it from) the programs Windows starts when you sign in."""
+    if enabled and not hub.startup.entry.supported:
+        raise HTTPException(409, "Starting with the computer is only available on Windows")
+    try:
+        return hub.startup.set_enabled(enabled)
+    except StartupError as exc:
+        raise HTTPException(500, str(exc)) from None
 
 
 # ----- settings --------------------------------------------------------------

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from stream_hub.app import create_app
 from stream_hub.config import Bootstrap
 from stream_hub.secret_store import MemorySecretStore
+from stream_hub.startup import MemoryStartup
 
 LOCAL = ("127.0.0.1", 50000)
 BASE_URL = "http://127.0.0.1:3000"
@@ -29,6 +30,18 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STREAM_HUB_OBS_URL", "ws://127.0.0.1:9")
     # Nor a real Touch Portal.
     monkeypatch.setenv("STREAM_HUB_TOUCHPORTAL_ADDR", "127.0.0.1:9")
+
+
+@pytest.fixture(autouse=True)
+def no_real_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never read or write the real Windows Run key: every hub gets an in-memory one."""
+    monkeypatch.setattr("stream_hub.startup.default_startup", lambda: MemoryStartup())
+
+    def refuse(*_: object, **__: object) -> None:
+        raise AssertionError("A test tried to use the real Windows startup list")
+
+    for name in ("get", "set", "remove"):
+        monkeypatch.setattr(f"stream_hub.startup.RegistryStartup.{name}", refuse)
 
 
 @pytest.fixture

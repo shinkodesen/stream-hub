@@ -169,6 +169,66 @@ function LanPanel() {
   )
 }
 
+interface StartupInfo {
+  supported: boolean
+  enabled: boolean
+  up_to_date: boolean | null
+  command: string | null
+  expected_command: string
+  error: string | null
+}
+
+function StartupPanel() {
+  const [info, setInfo] = useState<StartupInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api<StartupInfo>('/api/startup').then(setInfo, (e: Error) => setError(e.message))
+  }, [])
+
+  const set = async (enabled: boolean) => {
+    setError(null)
+    try {
+      setInfo(await api<StartupInfo>('/api/startup', { method: 'PUT', body: { enabled } }))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="subpanel">
+      <h3>Start with Windows</h3>
+      {info && !info.supported ? (
+        <p className="muted small">Only available on Windows.</p>
+      ) : info ? (
+        <>
+          <label className="toggle">
+            <input type="checkbox" checked={info.enabled} onChange={(e) => void set(e.target.checked)} />
+            <span className="toggle-track" aria-hidden />
+            <span className="toggle-text">
+              {info.enabled ? 'Stream Hub starts when you sign in to Windows' : 'Off: start Stream Hub yourself'}
+            </span>
+          </label>
+          <p className="field-desc" style={{ marginTop: 8 }}>
+            Adds Stream Hub to your Windows startup apps (no admin needed). It starts in the background without a
+            console window; "Open dashboard on start" above decides whether the browser opens too. You can also turn
+            it off in Windows Settings, Apps, Startup.
+          </p>
+          {info.enabled && info.up_to_date === false && (
+            <p className="warn small">
+              The startup entry points at a different copy or folder of Stream Hub.{' '}
+              <button type="button" className="btn btn-small" onClick={() => void set(true)}>
+                Point it at this one
+              </button>
+            </p>
+          )}
+          {info.error && <p className="error small">{info.error}</p>}
+        </>
+      ) : null}
+      {error && <p className="error small">{error}</p>}
+    </div>
+  )
+}
+
 function LogsPanel() {
   const [lines, setLines] = useState<string[] | null>(null)
   const preRef = useRef<HTMLPreElement>(null)
@@ -378,6 +438,7 @@ export function Settings({
                 {section.id === 'server' && (
                   <>
                     <LanPanel key={`lan-${restartRequired.join()}`} />
+                    <StartupPanel />
                     <LogsPanel />
                   </>
                 )}

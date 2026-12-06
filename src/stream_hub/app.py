@@ -30,6 +30,7 @@ from .obs_commands import ObsCommands
 from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
 from .sessions import SessionManager
 from .settings import SettingsService
+from . import startup as startup_mod
 from .status import StatusRegistry
 from .transcription.connector import TranscriptionConnector
 from .transcripts import TranscriptFiles
@@ -53,6 +54,7 @@ class Hub:
         secrets: SecretStore | None = None,
         db_path: Path | str | None = None,
         http_transport: httpx.AsyncBaseTransport | None = None,
+        startup: startup_mod.StartupEntry | None = None,
     ) -> None:
         self.bootstrap = bootstrap
         self.secrets: SecretStore = secrets or KeyringSecretStore()
@@ -65,6 +67,7 @@ class Hub:
         )
         self.maintenance = Maintenance(self.db, self.settings, bootstrap)
         self.transcripts = TranscriptFiles(self.db, self.settings, bootstrap)
+        self.startup = startup_mod.StartupManager(startup or startup_mod.default_startup(), bootstrap)
         self.http = httpx.AsyncClient(
             transport=http_transport, timeout=15.0, headers={"User-Agent": f"stream-hub/{__version__}"}
         )
@@ -189,8 +192,9 @@ def create_app(
     secrets: SecretStore | None = None,
     db_path: Path | str | None = None,
     http_transport: httpx.AsyncBaseTransport | None = None,
+    startup: startup_mod.StartupEntry | None = None,
 ) -> FastAPI:
-    hub = Hub(bootstrap, secrets=secrets, db_path=db_path, http_transport=http_transport)
+    hub = Hub(bootstrap, secrets=secrets, db_path=db_path, http_transport=http_transport, startup=startup)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

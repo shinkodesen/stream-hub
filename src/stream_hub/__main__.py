@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import threading
 import webbrowser
 
@@ -20,7 +21,13 @@ log = logging.getLogger("stream_hub")
 def main() -> None:
     parser = argparse.ArgumentParser(prog="stream-hub", description="Local streaming companion")
     parser.add_argument("--no-browser", action="store_true", help="don't open the dashboard on start")
+    parser.add_argument(
+        "--config", metavar="PATH", help="path of stream-hub.toml (default: the one in the current folder)"
+    )
     args = parser.parse_args()
+    if args.config:
+        # Start with Windows runs from another folder, so it passes the config's full path.
+        os.environ["STREAM_HUB_CONFIG"] = args.config
 
     first_run = True
     while True:

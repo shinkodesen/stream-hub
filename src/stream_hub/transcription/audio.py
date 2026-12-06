@@ -109,7 +109,7 @@ def list_input_devices() -> list[dict[str, Any]]:
     return out
 
 
-def _find_device(wanted: str) -> int | None:
+def find_device(wanted: str) -> int | None:
     import sounddevice as sd
 
     if not wanted:
@@ -145,7 +145,7 @@ class SoundDeviceSource:
         import sounddevice as sd
 
         try:
-            index = _find_device(self.wanted)
+            index = find_device(self.wanted)
         except LookupError:
             raise
         except Exception as exc:  # noqa: BLE001 - PortAudio couldn't list devices

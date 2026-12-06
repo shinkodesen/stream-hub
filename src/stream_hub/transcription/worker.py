@@ -77,6 +77,12 @@ def build(cfg: WorkerConfig, emit: Any) -> tuple[Any, Any, Any, dict[str, Any], 
         from .gpu import add_cuda_dll_dirs
         from .segmenter import SileroDetector
 
+        from .audio import find_device
+
+        try:  # check the microphone first, so a missing one doesn't load the model every retry
+            find_device(cfg.input_device)
+        except LookupError as exc:
+            raise RuntimeError(str(exc)) from exc
         add_cuda_dll_dirs()
         engine, gpu, warning = load_engine(cfg, emit)
         detector = SileroDetector(cfg.vad_threshold, cfg.min_silence_ms, cfg.max_segment_seconds)

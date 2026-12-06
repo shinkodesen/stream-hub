@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,7 +46,9 @@ class Hub:
         self.db = Database(db_path if db_path is not None else bootstrap.db_path)
         self.settings = SettingsService(self.db, self.bus, bootstrap)
         self.status = StatusRegistry(self.bus)
-        self.sessions = SessionManager(self.db, self.bus)
+        self.sessions = SessionManager(
+            self.db, self.bus, resume_window=lambda: timedelta(minutes=self.settings.server.session_resume_minutes)
+        )
         self.maintenance = Maintenance(self.db, self.settings, bootstrap)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
@@ -70,6 +73,7 @@ class Hub:
 
     async def stop(self) -> None:
         await self.maintenance.stop()
+        await self.sessions.stop()
         await self.db.close()
 
     async def _store_event(self, event: HubEvent) -> None:

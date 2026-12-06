@@ -47,6 +47,17 @@ class ServerSettings(SectionModel):
         description="Let other devices on your network (like your tablet) open the dashboard with an access token.",
         json_schema_extra=_meta("restart"),
     )
+    session_resume_minutes: int = Field(
+        15,
+        ge=1,
+        le=240,
+        title="Session resume window (minutes)",
+        description=(
+            "If Stream Hub restarts mid-stream and comes back within this many minutes, "
+            "it continues the same session once each platform confirms it's still live."
+        ),
+        json_schema_extra=_meta(),
+    )
     open_dashboard_on_start: bool = Field(
         True,
         title="Open dashboard on start",

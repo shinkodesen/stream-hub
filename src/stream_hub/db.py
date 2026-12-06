@@ -13,7 +13,7 @@ from .models import STORED_EVENT_KINDS, EventKind, HubEvent, Platform, iso, utcn
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS quota_usage (
 );
 """
 
+# v2: persisted live state so a restart mid-stream can resume the session.
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS live_state (
+    platform     TEXT PRIMARY KEY,
+    since        TEXT NOT NULL,
+    heartbeat_at TEXT NOT NULL
+);
+"""
+
 FEED_QUERY = """
 SELECT * FROM (
     SELECT id, session_id, ts, platform, 'chat' AS kind, user_json, payload_json
@@ -134,11 +143,15 @@ class Database:
         async with self.conn.execute("PRAGMA user_version") as cur:
             row = await cur.fetchone()
         version = row[0] if row else 0
+        if version >= SCHEMA_VERSION:
+            return
         if version < 1:
             await self.conn.executescript(SCHEMA_V1)
-            await self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            await self.conn.commit()
-            log.info("Database schema created (v%d)", SCHEMA_VERSION)
+        if version < 2:
+            await self.conn.executescript(SCHEMA_V2)
+        await self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        await self.conn.commit()
+        log.info("Database schema migrated from v%d to v%d", version, SCHEMA_VERSION)
 
     # ----- events -----------------------------------------------------------
 
@@ -228,22 +241,71 @@ class Database:
         )
         await self.conn.commit()
 
-    async def close_open_sessions(self) -> int:
-        """End sessions left open by a previous run (crash or restart)."""
+    async def close_open_sessions(self, last_seen: str | None = None) -> int:
+        """End sessions left open by a previous run.
+
+        The end time is the later of the session's last activity and
+        `last_seen` (the previous run's last heartbeat), if given.
+        """
         cur = await self.conn.execute(
             """
-            UPDATE sessions SET ended_at = COALESCE(
-                (SELECT MAX(ts) FROM (
+            UPDATE sessions SET ended_at = MAX(
+                COALESCE((SELECT MAX(ts) FROM (
                     SELECT ts FROM chat_messages WHERE session_id = sessions.id
                     UNION ALL SELECT ts FROM events WHERE session_id = sessions.id
                     UNION ALL SELECT start_ts FROM transcript_segments WHERE session_id = sessions.id
-                )),
-                started_at)
+                )), started_at),
+                COALESCE(:last_seen, started_at))
             WHERE ended_at IS NULL
-            """
+            """,
+            {"last_seen": last_seen},
         )
         await self.conn.commit()
         return cur.rowcount
+
+    async def get_open_session(self) -> dict[str, Any] | None:
+        async with self.conn.execute(
+            "SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1"
+        ) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def get_session(self, session_id: int) -> dict[str, Any] | None:
+        async with self.conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    # ----- live state -------------------------------------------------------
+
+    async def load_live_state(self) -> dict[str, dict[str, str]]:
+        async with self.conn.execute("SELECT platform, since, heartbeat_at FROM live_state") as cur:
+            rows = await cur.fetchall()
+        return {r["platform"]: {"since": r["since"], "heartbeat_at": r["heartbeat_at"]} for r in rows}
+
+    async def set_live(self, platform: str, since: str, heartbeat_at: str) -> None:
+        await self.conn.execute(
+            "INSERT INTO live_state (platform, since, heartbeat_at) VALUES (?,?,?) "
+            "ON CONFLICT(platform) DO UPDATE SET heartbeat_at = excluded.heartbeat_at",
+            (platform, since, heartbeat_at),
+        )
+        await self.conn.commit()
+
+    async def remove_live(self, platform: str) -> None:
+        await self.conn.execute("DELETE FROM live_state WHERE platform = ?", (platform,))
+        await self.conn.commit()
+
+    async def clear_live_state(self) -> None:
+        await self.conn.execute("DELETE FROM live_state")
+        await self.conn.commit()
+
+    async def touch_live_state(self, heartbeat_at: str, platforms: list[str]) -> None:
+        if not platforms:
+            return
+        marks = ",".join("?" * len(platforms))
+        await self.conn.execute(
+            f"UPDATE live_state SET heartbeat_at = ? WHERE platform IN ({marks})", (heartbeat_at, *platforms)
+        )
+        await self.conn.commit()
 
     async def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
         async with self.conn.execute(

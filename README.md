@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). Phase 6 (YouTube) is also built: Google sign-in, broadcast detection including Aitum vertical broadcasts, live chat, memberships and Super Chats, and quota tracking. It's tested against a fake Google and YouTube only and hasn't been checked on a real channel yet. See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -44,7 +44,19 @@ Transcriber (GPU) ──┘   (separate process)
 ## Accounts you'll need to set up
 
 - A **Twitch developer app** with the redirect URI `http://localhost:3000/auth/twitch/callback`
-- A **Google Cloud project** with the YouTube Data API v3 enabled and a Desktop OAuth client. Set the consent screen to **In production** so refresh tokens don't expire after 7 days.
+- A **Google Cloud project** with the YouTube Data API v3 enabled and a Desktop OAuth client. Set the consent screen to **In production** so refresh tokens don't expire after 7 days. Step-by-step instructions are under Settings, Accounts.
+
+### YouTube quota
+
+YouTube gives each Google Cloud project 10,000 quota units a day, reset at midnight Pacific time. Stream Hub counts what it uses and shows it under Settings, Platforms.
+
+- **Not live:** one broadcast check a minute, about 60 units an hour. Chat isn't read.
+- **Live:** about 1,820 units an hour for one broadcast at the default chat setting (chat at most every 10 seconds), so about 5 hours a day. A vertical broadcast's chat doubles that. Raise "check chat at most every" to stretch it.
+- Past the warning level (80% by default) chat is checked half as often. At the budget Stream Hub stops calling YouTube until the reset.
+
+### Vertical broadcasts (Aitum Vertical)
+
+Stream Hub follows every active broadcast on your channel. It treats one as vertical, and tags its chat "YouTube (vertical)", when the broadcast title or the stream key's name in YouTube Studio contains a keyword from Settings, Platforms (`vertical` or `shorts` by default). The simplest setup is naming the stream key Aitum Vertical uses "Vertical".
 - A **Streamer.bot action** named `Hub: Send Chat` (setup steps are under Settings, Streamer.bot)
 
 ## Getting started
@@ -78,7 +90,7 @@ cd web; npm run dev
 
 `npm run dev` serves the UI with hot reload on http://localhost:5173 and proxies the API to a hub running on port 3000.
 
-Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock) and `STREAM_HUB_STREAMERBOT_URL`.
+Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock), `STREAM_HUB_STREAMERBOT_URL`, `STREAM_HUB_GOOGLE_AUTH_URL`, `STREAM_HUB_GOOGLE_TOKEN_URL` and `STREAM_HUB_YOUTUBE_API_URL`.
 
 ## Roadmap
 
@@ -87,7 +99,7 @@ Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_
 3. Transcription and session timeline
 4. OBS
 5. Touch Portal
-6. YouTube
+6. ~~YouTube: sign-in, broadcasts (including vertical), chat, memberships, Super Chats, quota~~ ✅ (awaiting a live check)
 7. Polish
 
 Details for each phase are in [PLAN.md](PLAN.md#17-build-phases).

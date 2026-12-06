@@ -285,3 +285,141 @@ async def test_stop_while_connected_is_prompt(env: Env):
     await env.hub.obs.stop()
     assert time.monotonic() - started < 2
     assert env.hub.obs.is_connected is False
+
+
+# ----- commands and REST endpoints -----------------------------------------------
+
+
+async def test_switch_scene(env: Env):
+    await env.connected()
+    r = await env.api.post("/api/obs/scene", json={"scene": "game"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "scene": "Game", "target": "program"}
+    assert ("SetCurrentProgramScene", {"sceneName": "Game"}) in env.obs.requests
+    await until(lambda: env.hub.obs.current_scene == "Game")
+
+    r = await env.api.post("/api/obs/scene", json={"scene": "Nope"})
+    assert r.status_code == 404 and "Nope" in r.json()["detail"]
+    r = await env.api.post("/api/obs/scene", json={"scene": "Game", "target": "preview"})
+    assert r.status_code == 409 and "Studio mode" in r.json()["detail"]
+    assert (await env.api.post("/api/obs/scene", json={"scene": "  "})).status_code == 422
+
+
+async def test_toggle_source(env: Env):
+    await env.connected()
+    await env.api.post("/api/obs/scene", json={"scene": "Game"})
+    await until(lambda: env.hub.obs.current_scene == "Game")
+
+    # Defaults to the current scene and toggles.
+    r = await env.api.post("/api/obs/source", json={"source": "alerts"})
+    assert r.json() == {"ok": True, "scene": "Game", "source": "Alerts", "visible": True}
+    await until(lambda: next(i for i in env.hub.obs.scene_items["Game"] if i["id"] == 3)["enabled"])
+    r = await env.api.post("/api/obs/source", json={"source": "Alerts", "scene": "Game", "visible": True})
+    assert r.json()["visible"] is True  # explicit value, not a toggle
+    r = await env.api.post("/api/obs/source", json={"source": "Webcam", "visible": False})
+    assert r.json()["visible"] is False
+    await until(lambda: not next(i for i in env.hub.obs.scene_items["Game"] if i["id"] == 2)["enabled"])
+
+    # A source the connector doesn't list (like one inside a group) is looked up in OBS.
+    env.hub.obs.scene_items["Game"] = [i for i in env.hub.obs.scene_items["Game"] if i["name"] != "Alerts"]
+    r = await env.api.post("/api/obs/source", json={"source": "Alerts", "scene": "Game"})
+    assert r.json()["visible"] is False and env.obs.scenes["Game"][2]["sceneItemEnabled"] is False
+
+    r = await env.api.post("/api/obs/source", json={"source": "Nope"})
+    assert r.status_code == 404 and '"Game" has no source named "Nope"' in r.json()["detail"]
+    r = await env.api.post("/api/obs/source", json={"source": "Webcam", "scene": "Nope"})
+    assert r.status_code == 404
+
+
+async def test_mute_defaults_to_mic(env: Env):
+    await env.connected()
+    r = await env.api.post("/api/obs/mute")  # no body: toggle the mic
+    assert r.json() == {"ok": True, "input": "Mic/Aux", "muted": True}
+    await until(lambda: env.hub.obs.inputs["Mic/Aux"]["muted"] is True)
+    assert env.notices["obs"][-1]["mic"]["muted"] is True
+    r = await env.api.post("/api/obs/mute", json={"muted": False})
+    assert r.json()["muted"] is False and env.obs.inputs["Mic/Aux"]["muted"] is False
+    r = await env.api.post("/api/obs/mute", json={"input": "desktop audio", "muted": True})
+    assert r.json() == {"ok": True, "input": "Desktop Audio", "muted": True}
+    r = await env.api.post("/api/obs/mute", json={"input": "Webcam"})
+    assert r.status_code == 404  # no audio
+
+    await env.hub.settings.update("obs", {"mic_input": "Missing Mic"})
+    r = await env.api.post("/api/obs/mute")
+    assert r.status_code == 404 and "Missing Mic" in r.json()["detail"]
+
+
+async def test_stream_and_record_are_idempotent(env: Env):
+    await env.connected()
+    r = await env.api.post("/api/obs/stream", json={"action": "start"})
+    assert r.json() == {"ok": True, "active": True, "changed": True}
+    await until(lambda: env.hub.obs.stream["active"])
+    r = await env.api.post("/api/obs/stream", json={"action": "start"})
+    assert r.json() == {"ok": True, "active": True, "changed": False}
+    assert [q for q, _ in env.obs.requests].count("StartStream") == 1
+    r = await env.api.post("/api/obs/stream")  # toggle
+    assert r.json()["active"] is False
+    assert ("StopStream", {}) in env.obs.requests
+
+    r = await env.api.post("/api/obs/record", json={"action": "toggle"})
+    assert r.json()["active"] is True and env.obs.recording
+    await until(lambda: env.hub.obs.record["active"])
+    r = await env.api.post("/api/obs/record", json={"action": "stop"})
+    assert r.json()["changed"] is True and not env.obs.recording
+    assert (await env.api.post("/api/obs/record", json={"action": "pause"})).status_code == 422
+
+
+async def test_save_replay(env: Env):
+    await env.connected()
+    r = await env.api.post("/api/obs/replay/save")
+    assert r.json() == {"ok": True, "saved": True}
+    await until(lambda: env.hub.obs.last_replay is not None)
+    assert env.hub.obs.last_replay["path"].endswith(".mkv")
+
+    await env.obs.emit("ReplayBufferStateChanged", {"outputActive": False, "outputState": "OBS_WEBSOCKET_OUTPUT_STOPPED"})
+    await until(lambda: not env.hub.obs.replay["active"])
+    r = await env.api.post("/api/obs/replay/save")
+    assert r.status_code == 409 and "isn't running" in r.json()["detail"]
+
+
+async def test_studio_mode_transition(env: Env):
+    await env.connected()
+    r = await env.api.post("/api/obs/studio/transition")
+    assert r.status_code == 409
+
+    env.obs.studio_mode = True
+    await env.obs.emit("StudioModeStateChanged", {"studioModeEnabled": True})
+    await until(lambda: env.hub.obs.studio_mode and env.hub.obs.preview_scene == "Starting")
+    r = await env.api.post("/api/obs/scene", json={"scene": "Game", "target": "preview"})
+    assert r.status_code == 200
+    await until(lambda: env.hub.obs.preview_scene == "Game")
+    r = await env.api.post("/api/obs/studio/transition", json={"scene": "ending"})
+    assert r.json() == {"ok": True, "scene": "Ending"}
+    await until(lambda: env.hub.obs.current_scene == "Ending")
+    assert [q for q, _ in env.obs.requests][-2:] == ["SetCurrentPreviewScene", "TriggerStudioModeTransition"]
+
+
+async def test_obs_error_is_reported(env: Env):
+    await env.connected()
+    env.obs.streaming = True  # OBS is live but we haven't heard yet: OBS refuses the start
+    r = await env.api.post("/api/obs/stream", json={"action": "start"})
+    assert r.status_code == 502 and "already running" in r.json()["detail"]
+
+
+async def test_commands_need_a_connection(tmp_path: Path, secrets: MemorySecretStore):
+    bootstrap = Bootstrap(path=tmp_path / "stream-hub.toml", data_dir=tmp_path / "data")
+    app = create_app(bootstrap, secrets=secrets)
+    hub: Hub = app.state.hub
+    await hub.start()
+    try:
+        transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+        async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as api:
+            for path, body in [
+                ("/api/obs/scene", {"scene": "Game"}), ("/api/obs/source", {"source": "Webcam"}),
+                ("/api/obs/mute", None), ("/api/obs/stream", None), ("/api/obs/record", None),
+                ("/api/obs/replay/save", None), ("/api/obs/studio/transition", None),
+            ]:
+                r = await api.post(path, json=body) if body else await api.post(path)
+                assert r.status_code == 503, path
+                assert r.json()["detail"] == "OBS isn't connected"
+    finally:
+        await hub.stop()

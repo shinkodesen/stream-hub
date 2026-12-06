@@ -166,6 +166,11 @@ class FakeObs:
             if item is None:
                 return fail(600, "No scene items were found in the specified scene by that name.")
             return ok({"sceneItemId": item["sceneItemId"]})
+        if rtype == "GetSceneItemEnabled":
+            item = next((i for i in self.scenes.get(data["sceneName"], []) if i["sceneItemId"] == data["sceneItemId"]), None)
+            if item is None:
+                return fail(600, "No scene item found.")
+            return ok({"sceneItemEnabled": item["sceneItemEnabled"]})
         if rtype == "SetSceneItemEnabled":
             item = next((i for i in self.scenes.get(data["sceneName"], []) if i["sceneItemId"] == data["sceneItemId"]), None)
             if item is None:

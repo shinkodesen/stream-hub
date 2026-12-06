@@ -24,6 +24,7 @@ from .db import Database
 from .logging_setup import set_level
 from .maintenance import Maintenance
 from .models import HubEvent, Platform
+from .obs_commands import ObsCommands
 from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
 from .sessions import SessionManager
 from .settings import SettingsService
@@ -70,6 +71,7 @@ class Hub:
         )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
         self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
+        self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False

@@ -1,0 +1,189 @@
+"""Application container and FastAPI factory."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
+from .bus import EventBus
+from .config import Bootstrap
+from .db import Database
+from .logging_setup import set_level
+from .maintenance import Maintenance
+from .models import HubEvent
+from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
+from .sessions import SessionManager
+from .settings import SettingsService
+from .status import StatusRegistry
+
+if TYPE_CHECKING:
+    import uvicorn
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+class Hub:
+    """Owns every service. One instance per app run."""
+
+    def __init__(
+        self, bootstrap: Bootstrap, secrets: SecretStore | None = None, db_path: Path | str | None = None
+    ) -> None:
+        self.bootstrap = bootstrap
+        self.secrets: SecretStore = secrets or KeyringSecretStore()
+        self.bus = EventBus()
+        self.db = Database(db_path if db_path is not None else bootstrap.db_path)
+        self.settings = SettingsService(self.db, self.bus, bootstrap)
+        self.status = StatusRegistry(self.bus)
+        self.sessions = SessionManager(self.db, self.bus)
+        self.maintenance = Maintenance(self.db, self.settings, bootstrap)
+        self.lan_active = False  # whether this run accepts LAN clients
+        self.lan_token: str | None = None
+        self.restart_requested = False
+        self.server: uvicorn.Server | None = None
+
+    async def start(self) -> None:
+        await self.db.open()
+        await self.settings.load()
+        set_level(self.settings.server.log_level)
+        await self.sessions.start()
+
+        self.bus.add_processor(self.sessions.process)
+        self.bus.on_event(self._store_event)
+        self.bus.on_notice("settings.changed", self._on_settings_changed)
+
+        self.lan_active = self.settings.server.lan_dashboard
+        if self.lan_active:
+            self.lan_token = ensure_lan_token(self.secrets)
+        await self.maintenance.start()
+        log.info("Stream Hub %s started", __version__)
+
+    async def stop(self) -> None:
+        await self.maintenance.stop()
+        await self.db.close()
+
+    async def _store_event(self, event: HubEvent) -> None:
+        await self.db.store_event(event)
+
+    async def _on_settings_changed(self, data: dict[str, Any]) -> None:
+        section, changed = data["section"], data["changed"]
+        if section == "server":
+            if "log_level" in changed:
+                set_level(self.settings.server.log_level)
+            if "lan_dashboard" in changed and self.settings.server.lan_dashboard:
+                ensure_lan_token(self.secrets)  # ready for the restart
+        elif section == "data" and "retention_days" in changed:
+            await self.maintenance.apply_retention()
+
+    def regenerate_lan_token(self) -> str:
+        token = regenerate_lan_token(self.secrets)
+        if self.lan_active:
+            self.lan_token = token
+        return token
+
+    def request_restart(self) -> None:
+        self.restart_requested = True
+        if self.server is not None:
+            self.server.should_exit = True
+
+    async def snapshot(self) -> dict[str, Any]:
+        return {
+            "version": __version__,
+            "feed": await self.db.feed(limit=200),
+            "status": self.status.snapshot(),
+            "live": self.sessions.snapshot(),
+            "restart_required": self.settings.restart_required(),
+            "wizard_completed": self.settings.wizard.completed,
+        }
+
+
+NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>Stream Hub</title>
+<body style="font-family:system-ui;background:#111;color:#ddd;padding:3rem;max-width:40rem">
+<h1>Stream Hub is running</h1>
+<p>The dashboard hasn't been built yet. From the project folder run:</p>
+<pre style="background:#222;padding:1rem">cd web
+npm install
+npm run build</pre>
+<p>Then reload this page. The API is available at <a style="color:#9cf" href="/api/docs">/api/docs</a>.</p>
+</body>"""
+
+LAN_DENIED_PAGE = """<!doctype html><meta charset="utf-8"><title>Stream Hub</title>
+<body style="font-family:system-ui;background:#111;color:#ddd;padding:3rem;max-width:40rem">
+<h1>Access token needed</h1>
+<p>Open the LAN link shown under Settings &rarr; Server and access on your streaming PC.
+It includes the access token.</p></body>"""
+
+
+def create_app(
+    bootstrap: Bootstrap, secrets: SecretStore | None = None, db_path: Path | str | None = None
+) -> FastAPI:
+    hub = Hub(bootstrap, secrets=secrets, db_path=db_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await hub.start()
+        try:
+            yield
+        finally:
+            await hub.stop()
+
+    app = FastAPI(
+        title="Stream Hub",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+    app.state.hub = hub
+
+    @app.middleware("http")
+    async def access_guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        if not host_header_allowed(request.headers.get("host"), hub.lan_active):
+            return PlainTextResponse("Host not allowed", status_code=400)
+        client = request.client.host if request.client else None
+        if is_loopback(client):
+            return await call_next(request)
+        if not hub.lan_active:
+            return PlainTextResponse("Forbidden", status_code=403)
+        query_token = request.query_params.get("token")
+        if token_valid(query_token, hub.lan_token):
+            response = await call_next(request)
+            response.set_cookie(
+                TOKEN_COOKIE, query_token or "", httponly=True, samesite="strict", max_age=60 * 60 * 24 * 365
+            )
+            return response
+        if token_valid(request.cookies.get(TOKEN_COOKIE), hub.lan_token):
+            return await call_next(request)
+        return HTMLResponse(LAN_DENIED_PAGE, status_code=401)
+
+    from .api.routes import router as api_router
+
+    app.include_router(api_router)
+
+    try:
+        from .api.ws import router as ws_router
+    except ImportError:  # WebSocket feed added in a later step
+        ws_router = None
+    if ws_router is not None:
+        app.include_router(ws_router)
+
+    if (STATIC_DIR / "index.html").exists():
+        app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    else:
+
+        @app.get("/", include_in_schema=False)
+        async def not_built() -> HTMLResponse:
+            return HTMLResponse(NOT_BUILT_PAGE)
+
+    return app

@@ -1,0 +1,199 @@
+"""Settings sections. Each section is a pydantic model stored as one JSON row.
+
+Field metadata (json_schema_extra):
+- apply:  "live" (default) | "reconnect" | "restart"
+- labels: display labels for enum options
+- hidden: not shown on the settings page
+"""
+
+from __future__ import annotations
+
+import types
+from dataclasses import dataclass
+from typing import Any, Literal, Union, get_args, get_origin
+
+import annotated_types
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..logging_setup import LOG_LEVELS
+
+
+def _meta(apply: str = "live", **extra: Any) -> dict[str, Any]:
+    return {"apply": apply, **extra}
+
+
+class SectionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class ServerSettings(SectionModel):
+    host: str = Field(
+        "127.0.0.1",
+        title="Bind address",
+        description="Address the server listens on. Keep 127.0.0.1 unless you know you need another.",
+        json_schema_extra=_meta("restart"),
+    )
+    port: int = Field(
+        3000,
+        ge=1024,
+        le=65535,
+        title="Port",
+        description="Twitch and Google redirect URIs use this port, so update them if you change it.",
+        json_schema_extra=_meta("restart"),
+    )
+    lan_dashboard: bool = Field(
+        False,
+        title="LAN dashboard access",
+        description="Let other devices on your network (like your tablet) open the dashboard with an access token.",
+        json_schema_extra=_meta("restart"),
+    )
+    open_dashboard_on_start: bool = Field(
+        True,
+        title="Open dashboard on start",
+        description="Open the dashboard in your browser when Stream Hub starts.",
+        json_schema_extra=_meta(),
+    )
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
+        "INFO",
+        title="Log level",
+        json_schema_extra=_meta(labels={lvl: lvl.title() for lvl in LOG_LEVELS}),
+    )
+
+
+class DataSettings(SectionModel):
+    retention_days: int | None = Field(
+        None,
+        ge=1,
+        le=3650,
+        title="Retention (days)",
+        description="Delete chat, events and transcripts older than this. Leave empty to keep everything.",
+        json_schema_extra=_meta(),
+    )
+    auto_backup: Literal["off", "daily", "weekly"] = Field(
+        "weekly",
+        title="Automatic backups",
+        json_schema_extra=_meta(labels={"off": "Off", "daily": "Daily", "weekly": "Weekly"}),
+    )
+    backup_keep: int = Field(
+        8,
+        ge=1,
+        le=100,
+        title="Backups to keep",
+        description="Older backups are deleted automatically.",
+        json_schema_extra=_meta(),
+    )
+    export_format: Literal["json", "markdown", "csv"] = Field(
+        "json",
+        title="Default export format",
+        json_schema_extra=_meta(labels={"json": "JSON", "markdown": "Markdown", "csv": "CSV"}),
+    )
+    time_display: Literal["wall_clock", "twitch_vod", "youtube_vod"] = Field(
+        "wall_clock",
+        title="Default time display",
+        description="How timestamps are shown on the timeline and in exports.",
+        json_schema_extra=_meta(
+            labels={"wall_clock": "Wall clock", "twitch_vod": "Twitch VOD offset", "youtube_vod": "YouTube VOD offset"}
+        ),
+    )
+
+
+class WizardState(SectionModel):
+    completed: bool = False
+    skipped_steps: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SectionSpec:
+    id: str
+    title: str
+    phase: int
+    model: type[SectionModel] | None = None
+    description: str = ""
+    hidden: bool = False
+    # Fields stored in the bootstrap TOML instead of SQLite.
+    bootstrap_fields: frozenset[str] = frozenset()
+
+    @property
+    def available(self) -> bool:
+        return self.model is not None
+
+
+SECTIONS: list[SectionSpec] = [
+    SectionSpec("accounts", "Accounts and OAuth", 2, description="Connect Twitch and YouTube."),
+    SectionSpec("platforms", "Platforms", 2, description="Twitch and YouTube options, event source."),
+    SectionSpec("streamerbot", "Streamer.bot", 2, description="Outgoing chat through your bot account."),
+    SectionSpec("chat", "Chat feed", 2, description="Bot messages, event display, notifications."),
+    SectionSpec("obs", "OBS", 3, description="obs-websocket connection and stats warnings."),
+    SectionSpec("touchportal", "Touch Portal", 4, description="Plugin, states and events."),
+    SectionSpec("transcription", "Transcription", 6, description="Microphone, model and GPU."),
+    SectionSpec(
+        "data", "Data", 1, DataSettings, description="Retention, backups and export defaults."
+    ),
+    SectionSpec(
+        "server",
+        "Server and access",
+        1,
+        ServerSettings,
+        description="Address, LAN access, startup and logs.",
+        bootstrap_fields=frozenset({"host", "port"}),
+    ),
+    SectionSpec("wizard", "First-run wizard", 1, WizardState, hidden=True),
+]
+
+SECTIONS_BY_ID: dict[str, SectionSpec] = {s.id: s for s in SECTIONS}
+
+
+def describe_fields(model: type[SectionModel]) -> list[dict[str, Any]]:
+    """Simple field descriptors the settings page renders as a form."""
+    out: list[dict[str, Any]] = []
+    for name, field in model.model_fields.items():
+        extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
+        if extra.get("hidden"):
+            continue
+
+        annotation: Any = field.annotation
+        nullable = False
+        if get_origin(annotation) in (Union, types.UnionType):
+            args = get_args(annotation)
+            non_null = [a for a in args if a is not type(None)]
+            nullable = len(non_null) < len(args)
+            annotation = non_null[0]
+
+        options: list[Any] | None = None
+        if get_origin(annotation) is Literal:
+            kind = "enum"
+            options = list(get_args(annotation))
+        elif annotation is bool:
+            kind = "bool"
+        elif annotation is int:
+            kind = "int"
+        elif annotation is float:
+            kind = "number"
+        elif annotation is str:
+            kind = "str"
+        else:
+            kind = "json"
+
+        minimum = maximum = None
+        for m in field.metadata:
+            if isinstance(m, annotated_types.Ge):
+                minimum = m.ge
+            elif isinstance(m, annotated_types.Le):
+                maximum = m.le
+
+        out.append(
+            {
+                "name": name,
+                "type": kind,
+                "nullable": nullable,
+                "options": options,
+                "labels": extra.get("labels"),
+                "min": minimum,
+                "max": maximum,
+                "title": field.title or name,
+                "description": field.description,
+                "apply": extra.get("apply", "live"),
+                "default": field.get_default(call_default_factory=True),
+            }
+        )
+    return out

@@ -36,3 +36,5 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["tests"]
+# If a test ever hangs, dump every thread's stack instead of stalling silently.
+faulthandler_timeout = 60

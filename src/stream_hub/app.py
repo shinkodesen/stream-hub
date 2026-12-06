@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
 from .bus import EventBus
+from .connectors.streamerbot import StreamerbotConnector
 from .config import Bootstrap
 from .db import Database
 from .logging_setup import set_level
@@ -66,6 +67,7 @@ class Hub:
             self.bus, self.status, self.settings, self.twitch_auth,
             is_live=lambda: Platform.TWITCH in self.sessions.live,
         )
+        self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -88,9 +90,11 @@ class Hub:
         await self.maintenance.start()
         await self.twitch_auth.start()
         await self.twitch.start()
+        await self.streamerbot.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.streamerbot.stop()
         await self.twitch.stop()
         await self.twitch_auth.stop()
         await self.maintenance.stop()
@@ -197,11 +201,13 @@ def create_app(
         return HTMLResponse(LAN_DENIED_PAGE, status_code=401)
 
     from .api.auth import router as auth_router
+    from .api.chat import router as chat_router
     from .api.routes import router as api_router
     from .api.ws import router as ws_router
 
     app.include_router(api_router)
     app.include_router(auth_router)
+    app.include_router(chat_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

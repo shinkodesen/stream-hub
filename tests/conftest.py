@@ -15,9 +15,11 @@ WS_HEADERS = {"host": "127.0.0.1:3000"}
 
 
 @pytest.fixture(autouse=True)
-def no_real_twitch(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never reach the real EventSub server; nothing listens on port 9."""
     monkeypatch.setenv("STREAM_HUB_TWITCH_EVENTSUB_URL", "ws://127.0.0.1:9")
+    # Nor a Streamer.bot running on this PC.
+    monkeypatch.setenv("STREAM_HUB_STREAMERBOT_URL", "ws://127.0.0.1:9")
 
 
 @pytest.fixture

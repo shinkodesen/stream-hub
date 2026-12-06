@@ -202,6 +202,7 @@ class TwitchConnector(Connector):
         self._seen: OrderedDict[str, None] = OrderedDict()
         self.missing: list[str] = []  # what isn't subscribed, for the status detail
         bus.on_notice("twitch.auth", self._on_auth_changed)
+        bus.on_notice("secret.changed", self._on_secret_changed)
 
     def configured(self) -> str | None:
         if not self.settings.platforms.twitch_enabled:
@@ -211,6 +212,10 @@ class TwitchConnector(Connector):
         if self.auth.tokens() is None:
             return "Connect your Twitch account in Settings, Accounts"
         return None
+
+    async def _on_secret_changed(self, data: dict[str, Any]) -> None:
+        if data.get("name") == "twitch_client_secret":
+            self.request_restart()
 
     async def _on_auth_changed(self, _: dict[str, Any]) -> None:
         # Can fire from inside run() (a rejected refresh disconnects), so restart separately.

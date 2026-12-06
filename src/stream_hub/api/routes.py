@@ -167,6 +167,7 @@ async def set_secret(name: str, value: str = Body(..., embed=True), hub: Hub = D
     hub.secrets.set(name, value)
     if name == "lan_token" and hub.lan_active:
         hub.lan_token = value
+    await hub.bus.notify("secret.changed", {"name": name})
     return secret_status(hub.secrets)
 
 
@@ -175,6 +176,7 @@ async def delete_secret(name: str, hub: Hub = Depends(get_hub)) -> dict[str, Any
     if name not in KNOWN_SECRETS:
         raise HTTPException(404, "Unknown secret")
     hub.secrets.delete(name)
+    await hub.bus.notify("secret.changed", {"name": name})
     return secret_status(hub.secrets)
 
 

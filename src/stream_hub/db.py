@@ -317,6 +317,25 @@ class Database:
         )
         await self.conn.commit()
 
+    # ----- API quota -------------------------------------------------------
+
+    async def add_quota(self, date: str, platform: str, units: int) -> int:
+        """Add units to a day's usage and return the new total."""
+        await self.conn.execute(
+            "INSERT INTO quota_usage (date, platform, units) VALUES (?,?,?) "
+            "ON CONFLICT(date, platform) DO UPDATE SET units = units + excluded.units",
+            (date, platform, units),
+        )
+        await self.conn.commit()
+        return await self.get_quota(date, platform)
+
+    async def get_quota(self, date: str, platform: str) -> int:
+        async with self.conn.execute(
+            "SELECT units FROM quota_usage WHERE date = ? AND platform = ?", (date, platform)
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["units"]) if row else 0
+
     async def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
         async with self.conn.execute(
             """

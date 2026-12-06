@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -362,6 +363,18 @@ class Database:
         return counts
 
     async def backup_to(self, target: Path) -> None:
+        # The copy runs on the source connection's thread and writes through the
+        # destination connection. If cancellation (e.g. shutting down) closed the
+        # destination mid-copy, SQLite would crash the process, so a backup that
+        # has started always finishes before the cancellation is passed on.
+        task = asyncio.ensure_future(self._backup(target))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+
+    async def _backup(self, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         async with aiosqlite.connect(target) as dst:
             await self.conn.backup(dst)

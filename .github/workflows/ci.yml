@@ -12,15 +12,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Stream Hub only targets Windows, so CI runs there only.
 jobs:
   backend:
-    name: Backend tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Windows is the target platform; Ubuntu catches path and platform assumptions.
-        os: [windows-latest, ubuntu-latest]
+    name: Backend tests
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -37,7 +33,7 @@ jobs:
 
   frontend:
     name: Frontend typecheck and build
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     defaults:
       run:
         working-directory: web

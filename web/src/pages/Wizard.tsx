@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { TranscriptionSetup } from '../components/TranscriptionSetup'
+import type { ConnectorState } from '../types'
 import type { HubState } from '../useHub'
 import { SectionForm } from './Settings'
 
@@ -12,6 +14,8 @@ interface Step {
   phase?: number
   /** A connector the step sets up; it counts as skipped unless that's connected. */
   connector?: string
+  /** Connector states that count as set up (default: connected). */
+  readyStates?: ConnectorState[]
   blurb: string
 }
 
@@ -27,7 +31,13 @@ const STEPS: Step[] = [
   { id: 'streamerbot', title: 'Streamer.bot', connector: 'streamerbot', blurb: 'Send replies as your bot account through Streamer.bot.' },
   { id: 'obs', title: 'OBS', phase: 4, blurb: 'Control scenes and see stream stats through obs-websocket.' },
   { id: 'touchportal', title: 'Touch Portal', phase: 5, blurb: 'Install the plugin so your tablet deck can control the hub.' },
-  { id: 'transcription', title: 'Transcription', phase: 3, blurb: 'Pick your microphone and model for the voice transcript.' },
+  {
+    id: 'transcription',
+    title: 'Transcription',
+    connector: 'transcription',
+    readyStates: ['connected', 'connecting'],
+    blurb: 'Transcribe your voice on your NVIDIA GPU, so it shows up alongside chat and on the session timeline.',
+  },
   { id: 'done', title: "You're set", blurb: 'Open the dashboard to see your feed. Try a fake event to see how it looks.' },
 ]
 
@@ -40,7 +50,8 @@ export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const step = STEPS[index]
   const last = index === STEPS.length - 1
-  const isConnected = step.connector ? hub.status[step.connector]?.state === 'connected' : false
+  const connectorState = step.connector ? hub.status[step.connector]?.state : undefined
+  const isConnected = connectorState !== undefined && (step.readyStates ?? ['connected']).includes(connectorState)
   const skippable = step.phase !== undefined || (step.connector !== undefined && !isConnected)
 
   const setIndex = (i: number) => {
@@ -90,6 +101,12 @@ export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
           <>
             <SectionForm sectionId="streamerbot" restartRequired={hub.restartRequired} />
             <StreamerbotPanel status={hub.status.streamerbot} />
+          </>
+        )}
+        {step.id === 'transcription' && (
+          <>
+            <TranscriptionSetup status={hub.status.transcription} withEnable />
+            <p className="muted small">Model, language and the other options are under Settings, Transcription.</p>
           </>
         )}
         {error && <p className="error">{error}</p>}

@@ -22,6 +22,8 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STREAM_HUB_STREAMERBOT_URL", "ws://127.0.0.1:9")
     # Nor a real OBS.
     monkeypatch.setenv("STREAM_HUB_OBS_URL", "ws://127.0.0.1:9")
+    # Nor a real Touch Portal.
+    monkeypatch.setenv("STREAM_HUB_TOUCHPORTAL_ADDR", "127.0.0.1:9")
 
 
 @pytest.fixture

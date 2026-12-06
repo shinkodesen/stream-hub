@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import logging
 import threading
 import webbrowser
@@ -17,6 +18,10 @@ log = logging.getLogger("stream_hub")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(prog="stream-hub", description="Local streaming companion")
+    parser.add_argument("--no-browser", action="store_true", help="don't open the dashboard on start")
+    args = parser.parse_args()
+
     first_run = True
     while True:
         bootstrap = load_bootstrap()
@@ -32,7 +37,7 @@ def main() -> None:
 
         url = f"http://localhost:{bootstrap.port}/"
         log.info("Dashboard: %s%s", url, " (LAN access on)" if lan else "")
-        if first_run and server_settings.get("open_dashboard_on_start", True):
+        if first_run and not args.no_browser and server_settings.get("open_dashboard_on_start", True):
             threading.Timer(1.5, webbrowser.open, args=(url,)).start()
         first_run = False
 

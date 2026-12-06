@@ -219,22 +219,35 @@ function LiveBadge({ label, cls, live, checking }: { label: string; cls: string;
 
 function LiveCard({ hub }: { hub: HubState }) {
   const { platforms, unconfirmed = [], session_started_at } = hub.live
-  const ytKey = platforms.youtube ? 'youtube' : 'youtube-vertical'
+  const yt = hub.youtube
+  const ytLive = Boolean(platforms.youtube || platforms['youtube-vertical'])
   return (
     <section className="card">
       <h2>Live</h2>
       <div className="live-badges">
         <LiveBadge label="Twitch" cls="twitch" live={Boolean(platforms.twitch)} checking={unconfirmed.includes('twitch')} />
-        <LiveBadge
-          label="YouTube"
-          cls="youtube"
-          live={Boolean(platforms.youtube || platforms['youtube-vertical'])}
-          checking={unconfirmed.includes(ytKey)}
-        />
+        <LiveBadge label="YouTube" cls="youtube" live={Boolean(platforms.youtube)} checking={unconfirmed.includes('youtube')} />
+        {platforms['youtube-vertical'] && (
+          <LiveBadge label="Vertical" cls="youtube" live checking={unconfirmed.includes('youtube-vertical')} />
+        )}
       </div>
       <p className="muted small">
         {session_started_at ? `Session started at ${formatTime(session_started_at)}` : 'No session in progress'}
+        {ytLive && yt?.subscribers_gained != null && (
+          <span title="YouTube rounds subscriber counts over 1,000, so this is approximate.">
+            {' · '}
+            {yt.subscribers_gained >= 0 ? '+' : ''}
+            {yt.subscribers_gained} YouTube subs
+          </span>
+        )}
       </p>
+      {yt && yt.quota.state !== 'ok' && (
+        <p className={`${yt.quota.state === 'exhausted' ? 'error' : 'warn'} small`}>
+          {yt.quota.state === 'exhausted'
+            ? "YouTube's daily quota budget is used up. YouTube chat pauses until midnight Pacific time."
+            : `YouTube quota: ${yt.quota.used.toLocaleString()} of ${yt.quota.budget.toLocaleString()} units used today. Checking chat less often.`}
+        </p>
+      )}
       {unconfirmed.length > 0 && (
         <p className="warn small">Resumed after a restart. Waiting for the platforms to confirm they're still live.</p>
       )}

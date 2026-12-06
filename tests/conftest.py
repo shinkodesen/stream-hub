@@ -20,6 +20,11 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STREAM_HUB_TWITCH_EVENTSUB_URL", "ws://127.0.0.1:9")
     # Nor a Streamer.bot running on this PC.
     monkeypatch.setenv("STREAM_HUB_STREAMERBOT_URL", "ws://127.0.0.1:9")
+    # Nor Google or YouTube. YouTube tests point these back at the real hosts,
+    # which their httpx MockTransport fake answers.
+    monkeypatch.setenv("STREAM_HUB_GOOGLE_AUTH_URL", "http://127.0.0.1:9/o/oauth2/v2/auth")
+    monkeypatch.setenv("STREAM_HUB_GOOGLE_TOKEN_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("STREAM_HUB_YOUTUBE_API_URL", "http://127.0.0.1:9/youtube/v3")
 
 
 @pytest.fixture

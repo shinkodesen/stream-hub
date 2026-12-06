@@ -30,6 +30,7 @@ from .status import StatusRegistry
 from .transcription.connector import TranscriptionConnector
 from .transcripts import TranscriptFiles
 from .twitch import TwitchAuth, TwitchConnector
+from .youtube import QuotaTracker, YouTubeAuth, YouTubeConnector
 
 if TYPE_CHECKING:
     import uvicorn
@@ -68,6 +69,11 @@ class Hub:
             self.bus, self.status, self.settings, self.twitch_auth,
             is_live=lambda: Platform.TWITCH in self.sessions.live,
         )
+        self.youtube_quota = QuotaTracker(self.db, self.settings, self.bus)
+        self.youtube_auth = YouTubeAuth(self.secrets, self.settings, bootstrap, self.bus, self.http, self.youtube_quota)
+        self.youtube = YouTubeConnector(
+            self.bus, self.status, self.settings, self.youtube_auth, is_live=lambda p: p in self.sessions.live,
+        )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
         self.transcription = TranscriptionConnector(self.bus, self.status, self.settings)
         self.lan_active = False  # whether this run accepts LAN clients
@@ -92,6 +98,7 @@ class Hub:
         await self.maintenance.start()
         await self.twitch_auth.start()
         await self.twitch.start()
+        await self.youtube.start()
         await self.streamerbot.start()
         await self.transcription.start()
         log.info("Stream Hub %s started", __version__)
@@ -99,6 +106,7 @@ class Hub:
     async def stop(self) -> None:
         await self.transcription.stop()
         await self.streamerbot.stop()
+        await self.youtube.stop()
         await self.twitch.stop()
         await self.twitch_auth.stop()
         await self.maintenance.stop()
@@ -141,6 +149,7 @@ class Hub:
             "chat_prefs": self.settings.chat.model_dump(),
             "reply_default": self.settings.streamerbot.default_reply_target,
             "transcribing": self.transcription.processing,
+            "youtube": await self.youtube.info(),
         }
 
 

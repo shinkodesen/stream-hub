@@ -31,7 +31,7 @@ A locally hosted streaming companion app that runs on the streaming PC. It merge
 | Web server | `fastapi` + `uvicorn[standard]` (REST + WebSocket) |
 | Models / validation | `pydantic`, `pydantic-settings` |
 | Twitch | `twitchAPI` (OAuth, Helix, EventSub WebSocket) |
-| YouTube | `google-auth-oauthlib` (loopback OAuth) + `httpx` (async REST) |
+| YouTube | `httpx` directly: loopback OAuth with PKCE and async REST polling |
 | OBS | `simpleobsws` (async, obs-websocket v5) |
 | Streamer.bot | `websockets` client |
 | Touch Portal | Custom asyncio TCP client (newline-delimited JSON) |
@@ -138,29 +138,46 @@ class HubEvent(BaseModel):
 
 ## 6. YouTube (read only)
 
-**Authentication**
-- Google Cloud project with the YouTube Data API v3 enabled and a Desktop OAuth client.
-- Scope: `youtube.readonly`.
-- ⚠️ **The OAuth app must be set to "In production".** In Testing mode, refresh tokens expire after 7 days. For personal use it doesn't need verification; you click past the unverified-app screen once.
+> **Built in Phase 6, tested against a fake Google and YouTube only.** It hasn't been checked against a real channel yet.
 
-**Broadcast watcher**
-- Polls `liveBroadcasts.list?broadcastStatus=active&mine=true`: every 60 s while offline, less often once live.
-- Picks up **all** active broadcasts (for example Aitum's horizontal and vertical outputs). Vertical chat is tagged `youtube-vertical`.
+**Authentication** (`youtube/auth.py`)
+- Google Cloud project with the YouTube Data API v3 enabled and a **Desktop app** OAuth client. The client ID is in Accounts settings; the client secret is write-only (`youtube_client_secret`). The downloaded client JSON can be uploaded instead (`POST /api/youtube/client-json`).
+- Loopback redirect `http://localhost:{port}/auth/youtube/callback` (desktop clients accept any loopback port without registering it), single-use `state`, PKCE (S256), `access_type=offline` and `prompt=consent` so a refresh token always comes back.
+- Scope: `youtube.readonly`. A sign-in without it, or with an account that has no channel, is refused with a message.
+- Tokens are stored in keyring (`youtube_tokens`) with the channel ID and title. Access tokens are refreshed two minutes before expiry and once on a 401. A rejected refresh disconnects and says why, mentioning Testing mode. Disconnect revokes the refresh token.
+- ⚠️ **The OAuth app must be set to "In production".** In Testing mode, refresh tokens expire after 7 days. For personal use it doesn't need verification; you click past the unverified-app screen once. The setup steps on the Accounts page say this.
+- `STREAM_HUB_GOOGLE_AUTH_URL`, `STREAM_HUB_GOOGLE_TOKEN_URL` and `STREAM_HUB_YOUTUBE_API_URL` override the endpoints. Tests block them and use an httpx `MockTransport` fake (`tests/youtube_fake.py`).
+
+**Broadcast watcher** (`youtube/connector.py`)
+- Polls `liveBroadcasts.list?broadcastStatus=active&mine=true` (1 unit): every 60 s while offline (setting, 30–900 s) and every 5 minutes once live.
+- A chat that ends (`liveChatEnded`, `liveChatNotFound`, `liveChatDisabled`, or `offlineAt` in the response) triggers an immediate check, then every 30 s until the broadcast is gone, so going offline is noticed quickly without frequent polling.
+- Picks up **all** active broadcasts (for example Aitum's horizontal and vertical outputs). `youtube` is live while any horizontal broadcast is active; `youtube-vertical` while any vertical one is.
+- **Vertical detection:** the API has no reliable orientation (stream keys usually have "variable" resolution and broadcasts carry no dimensions). A broadcast is vertical when its title, or the name of its bound stream key (`liveStreams.list`, 1 unit, looked up once per broadcast), contains one of the *vertical broadcast keywords* (default `vertical, shorts`). The easiest setup is naming Aitum Vertical's stream key "Vertical" in YouTube Studio. Vertical broadcasts can be ignored entirely with a setting.
+- The first check after connecting publishes `stream_state` live for each live platform. This confirms a session resumed after a restart, or ends it (`not_live_on_connect`) if the broadcast finished while Stream Hub was down.
 
 **Chat reader**
-- Prefers `liveChatMessages.streamList`. Falls back to polling `liveChatMessages.list`, following `pollingIntervalMillis`.
-- Events come from message types:
-  - `newSponsorEvent`
-  - `memberMilestoneChatEvent`
-  - `membershipGiftingEvent`, `giftMembershipReceivedEvent`
-  - `superChatEvent`, `superStickerEvent`
+- One task per broadcast polls `liveChatMessages.list` (5 units, `maxResults=2000`), waiting the longer of `pollingIntervalMillis` and the *check chat at most every* setting (default 10 s, minimum 2 s), doubled past the quota warning level.
+- `liveChatMessages.streamList` is **not** used: it needs a long-lived gRPC-style stream. There's no chat method setting.
+- Messages are deduplicated by message ID. Bot accounts come from the Chat feed settings (YouTube display names, with or without `@`). Author badges: owner, moderator, member, verified.
+- Mapping:
+  - `textMessageEvent` → `chat` `{text}`
+  - `newSponsorEvent` → `member` `{level, upgrade}`
+  - `memberMilestoneChatEvent` → `member_milestone` `{months, level, message}`
+  - `membershipGiftingEvent` → `gift_members` `{count, level}`
+  - `superChatEvent` → `superchat` `{amount, currency, display, message, tier}`
+  - `superStickerEvent` → `supersticker` `{amount, currency, display, sticker, sticker_id, tier}`
+  - `giftMembershipReceivedEvent` (one per recipient), deletions, bans, polls and members-only mode changes are skipped.
+- Network errors and 5xx responses retry inside the chat task with backoff (up to 60 s). Sign-in problems stop the connector with an error.
 
-**Quota**
-- No polling while you're not live on YouTube.
-- Units used are tracked per day, with a configurable budget and warning threshold.
+**Quota** (`youtube/quota.py`)
+- Every Data API call is counted before it's sent, per Pacific day (YouTube's reset is midnight Pacific), in `quota_usage`. Costs: `liveBroadcasts.list` 1, `liveStreams.list` 1, `channels.list` 1, `liveChatMessages.list` 5.
+- Settings: daily budget (default 10,000, Google's default allocation) and warning threshold (default 80%). Past the warning, chat is checked half as often and the dashboard warns. At the budget, or when Google answers `quotaExceeded`, nothing is called until midnight Pacific.
+- No chat polling while you're not live; only the broadcast check runs (60 units an hour at the default interval).
+- **Cost while live**, at the defaults (10 s chat floor, when YouTube suggests a shorter interval): about 1,800 units an hour per chat, plus 12 for broadcast checks and 6 for the subscriber count: roughly **1,820 units an hour** for one broadcast, about 5 hours a day on the default allocation. A vertical broadcast doubles the chat cost (about 3,620 an hour). A slower chat setting stretches this; 20 s halves it.
+- `GET /api/youtube/status` returns active broadcasts, today's quota and the session's subscriber change. The quota bar is on the Platforms settings page.
 
 **Known API limits**
-- There are no per-user "new subscriber" events and no raid equivalent. Subscriber count is polled periodically to show a session "+N subs" figure.
+- There are no per-user "new subscriber" events and no raid equivalent. While live, the subscriber count is polled every 10 minutes (`channels.list`, 1 unit) for a session "+N subs" figure. YouTube rounds counts above 1,000 to three significant figures, so it's approximate, and the baseline resets if Stream Hub restarts mid-stream.
 
 ---
 
@@ -378,7 +395,7 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - **YouTube:**
   - Links to console.cloud.google.com: project, API, consent screen, Desktop client.
   - Upload the client JSON or paste the ID and secret.
-  - **Connect YouTube** button, then channel, scopes, token status, Reconnect and Disconnect.
+  - **Connect YouTube** button, then channel, status, Connect again and Disconnect (revokes the token).
   - Warning about Testing mode and 7-day token expiry.
 - **Flow:** `/auth/{platform}/start` (CSRF `state`) → provider → `/auth/{platform}/callback` → keyring → page updates live.
 
@@ -387,9 +404,10 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - **YouTube:**
   - enable
   - offline broadcast check interval
-  - include vertical or simultaneous broadcasts
-  - chat method (auto, stream, poll)
-  - daily quota budget and warning threshold, with a usage bar
+  - minimum chat check interval
+  - include vertical broadcasts, and the keywords that mark one as vertical
+  - count new subscribers
+  - daily quota budget and warning threshold, with a usage bar and hourly cost
 - **Event source:** direct APIs or Streamer.bot.
 
 **3. Streamer.bot**
@@ -526,7 +544,7 @@ stream-hub/
 | **3. Transcription** | GPU worker, capture-anchored timestamps, transcript storage, voice rows in feed, timeline page, exports, optional mic recording | The voice transcript lines up with chat and events and exports cleanly |
 | **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear |
 | **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
-| **6. YouTube** | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
+| **6. YouTube** ✅ built, not yet checked on a real channel | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
 | **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |
 
 **Phase 3 status:** built, and tested with fake audio, a fake VAD and a fake speech engine. Not yet checked with a real microphone and NVIDIA GPU. Optional mic recording and re-transcription were left out.

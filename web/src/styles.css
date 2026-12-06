@@ -224,3 +224,11 @@ a { color: var(--accent); }
 .timeline-list .row { grid-template-columns: 72px 22px minmax(0, 1fr); }
 .timeline-more { margin-top: 12px; align-items: center; }
 .row-actions { display: inline-flex; gap: 6px; }
+/* YouTube */
+.connect-youtube { background: #ff0033; border-color: #ff0033; color: #fff; font-weight: 600; }
+.quota { display: grid; gap: 6px; margin: 8px 0; }
+.quota-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.quota-bar { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.quota-bar > span { display: block; height: 100%; background: var(--youtube); }
+.quota-bar.quota-warn > span { background: var(--warn); }
+.quota-bar.quota-exhausted > span { background: var(--error); }

@@ -4,6 +4,7 @@ import { AccountsPanel } from '../components/AccountsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
 import { TranscriptionSetup } from '../components/TranscriptionSetup'
 import type { ConnectorState } from '../types'
+import { YouTubePanel } from '../components/YouTubePanel'
 import type { HubState } from '../useHub'
 import { SectionForm } from './Settings'
 
@@ -27,7 +28,7 @@ const STEPS: Step[] = [
       "This walks you through connecting each service. You can skip anything and set it up later in Settings.",
   },
   { id: 'twitch', title: 'Twitch', connector: 'twitch', blurb: 'Connect your broadcaster account so chat and events show up in your feed.' },
-  { id: 'youtube', title: 'YouTube', phase: 6, blurb: 'Connect your channel for live chat, memberships and Super Chats.' },
+  { id: 'youtube', title: 'YouTube', connector: 'youtube', blurb: 'Connect your channel for live chat, memberships and Super Chats.' },
   { id: 'streamerbot', title: 'Streamer.bot', connector: 'streamerbot', blurb: 'Send replies as your bot account through Streamer.bot.' },
   { id: 'obs', title: 'OBS', phase: 4, blurb: 'Control scenes and see stream stats through obs-websocket.' },
   { id: 'touchportal', title: 'Touch Portal', phase: 5, blurb: 'Install the plugin so your tablet deck can control the hub.' },
@@ -97,6 +98,7 @@ export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
           </div>
         )}
         {step.id === 'twitch' && <AccountsPanel status={hub.status.twitch} then="wizard" />}
+        {step.id === 'youtube' && <YouTubePanel status={hub.status.youtube} then="wizard" />}
         {step.id === 'streamerbot' && (
           <>
             <SectionForm sectionId="streamerbot" restartRequired={hub.restartRequired} />

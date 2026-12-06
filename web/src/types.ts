@@ -50,10 +50,15 @@ export interface ChatPrefs {
   show_cheers: boolean
   show_raids: boolean
   show_redemptions: boolean
+  show_memberships: boolean
+  show_superchats: boolean
+  min_superchat_amount: number
   min_cheer_bits: number
   min_raid_viewers: number
   pin_raids: boolean
   pin_gift_subs_at: number
+  pin_superchats_at: number
+  pin_gift_members_at: number
   feed_history: number
 }
 
@@ -67,10 +72,15 @@ export const DEFAULT_CHAT_PREFS: ChatPrefs = {
   show_cheers: true,
   show_raids: true,
   show_redemptions: true,
+  show_memberships: true,
+  show_superchats: true,
+  min_superchat_amount: 0,
   min_cheer_bits: 0,
   min_raid_viewers: 0,
   pin_raids: true,
   pin_gift_subs_at: 5,
+  pin_superchats_at: 0,
+  pin_gift_members_at: 5,
   feed_history: 500,
 }
 
@@ -86,6 +96,36 @@ export interface TwitchAuthStatus {
   redirect_uri: string
   scopes: { scope: string; label: string }[]
   error: string | null
+}
+
+export interface YouTubeAuthStatus {
+  configured: boolean
+  client_id_set: boolean
+  client_secret_set: boolean
+  connected: boolean
+  channel_id: string | null
+  channel_title: string | null
+  missing_scopes: { scope: string; label: string }[]
+  redirect_uri: string
+  scopes: { scope: string; label: string }[]
+  error: string | null
+}
+
+export interface YouTubeQuota {
+  day: string
+  used: number
+  budget: number
+  warn_at: number
+  state: 'ok' | 'warn' | 'exhausted'
+  resets_at: string
+}
+
+export interface YouTubeInfo {
+  broadcasts: { id: string; title: string; platform: Platform; started_at: string | null; chat: boolean }[]
+  quota: YouTubeQuota
+  subscribers: number | null
+  subscribers_gained: number | null
+  chat_interval_seconds: number
 }
 
 export interface StreamerbotInfo {
@@ -108,6 +148,7 @@ export interface Snapshot {
   reply_default: ReplyTarget
   /** A phrase is being transcribed right now. */
   transcribing?: boolean
+  youtube?: YouTubeInfo
 }
 
 export type FieldType = 'bool' | 'int' | 'number' | 'str' | 'enum' | 'json'

@@ -116,6 +116,12 @@ class AccountsSettings(SectionModel):
         description="From your app at dev.twitch.tv/console/apps. The client secret is stored separately below.",
         json_schema_extra=_meta("reconnect"),
     )
+    youtube_client_id: str = Field(
+        "",
+        title="Google client ID",
+        description="From your Desktop OAuth client in Google Cloud. The client secret is stored separately below.",
+        json_schema_extra=_meta("reconnect"),
+    )
 
 
 class PlatformsSettings(SectionModel):
@@ -124,6 +130,71 @@ class PlatformsSettings(SectionModel):
         title="Twitch",
         description="Read chat and events from your Twitch channel.",
         json_schema_extra=_meta("reconnect"),
+    )
+    youtube_enabled: bool = Field(
+        True,
+        title="YouTube",
+        description="Watch for your YouTube broadcasts and read their live chat, memberships and Super Chats.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_offline_check_seconds: int = Field(
+        60,
+        ge=30,
+        le=900,
+        title="YouTube: check for a broadcast every (seconds)",
+        description=(
+            "While you're not live on YouTube, how often Stream Hub looks for a new broadcast. "
+            "Each check uses 1 quota unit, so every 60 seconds is 60 units an hour while Stream Hub is open."
+        ),
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_chat_min_seconds: int = Field(
+        10,
+        ge=2,
+        le=120,
+        title="YouTube: check chat at most every (seconds)",
+        description=(
+            "Each chat check uses 5 quota units. YouTube suggests its own pace, and Stream Hub never checks "
+            "faster than this. Every 10 seconds is about 1,800 units an hour for each live chat."
+        ),
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_include_vertical: bool = Field(
+        True,
+        title="YouTube: include vertical broadcasts",
+        description="Also read chat from a second, vertical broadcast (for example Aitum Vertical). Doubles chat quota use.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_vertical_keywords: str = Field(
+        "vertical, shorts",
+        title="YouTube: vertical broadcast keywords",
+        description=(
+            "Comma-separated. A broadcast is treated as vertical when its title or its stream key's name in "
+            "YouTube Studio contains one of these words. Naming the vertical stream key \"Vertical\" is the easiest way."
+        ),
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_track_subscribers: bool = Field(
+        True,
+        title="YouTube: count new subscribers",
+        description="Check your subscriber count every 10 minutes while live to show +N subs for the session (1 unit each). YouTube rounds large counts.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    youtube_quota_budget: int = Field(
+        10_000,
+        ge=100,
+        le=1_000_000,
+        title="YouTube: daily quota budget (units)",
+        description="Google gives a new project 10,000 units a day, reset at midnight Pacific time. Stream Hub stops calling YouTube once this many are used.",
+        json_schema_extra=_meta(),
+    )
+    youtube_quota_warn_percent: int = Field(
+        80,
+        ge=10,
+        le=100,
+        title="YouTube: quota warning at (%)",
+        description="Past this share of the budget, Stream Hub warns you and checks chat half as often.",
+        json_schema_extra=_meta(),
     )
 
 
@@ -191,6 +262,16 @@ class ChatSettings(SectionModel):
     show_cheers: bool = Field(True, title="Show cheers", json_schema_extra=_meta())
     show_raids: bool = Field(True, title="Show raids", json_schema_extra=_meta())
     show_redemptions: bool = Field(True, title="Show channel point redemptions", json_schema_extra=_meta())
+    show_memberships: bool = Field(
+        True, title="Show YouTube memberships", description="New members, milestones and gifted memberships.",
+        json_schema_extra=_meta(),
+    )
+    show_superchats: bool = Field(True, title="Show Super Chats and Super Stickers", json_schema_extra=_meta())
+    min_superchat_amount: float = Field(
+        0, ge=0, le=1_000_000, title="Hide Super Chats under (amount)",
+        description="In the Super Chat's own currency; amounts aren't converted. 0 shows every Super Chat.",
+        json_schema_extra=_meta(),
+    )
     min_cheer_bits: int = Field(
         0, ge=0, le=1_000_000, title="Hide cheers under (bits)",
         description="0 shows every cheer.", json_schema_extra=_meta(),
@@ -206,6 +287,16 @@ class ChatSettings(SectionModel):
     pin_gift_subs_at: int = Field(
         5, ge=0, le=1000, title="Pin gift subs from",
         description="Pin gift bombs of at least this many subs for 30 seconds. 0 never pins.",
+        json_schema_extra=_meta(),
+    )
+    pin_superchats_at: float = Field(
+        0, ge=0, le=1_000_000, title="Pin Super Chats from (amount)",
+        description="Pin Super Chats and Super Stickers of at least this amount for 30 seconds. 0 never pins.",
+        json_schema_extra=_meta(),
+    )
+    pin_gift_members_at: int = Field(
+        5, ge=0, le=1000, title="Pin gifted memberships from",
+        description="Pin YouTube membership gifts of at least this many for 30 seconds. 0 never pins.",
         json_schema_extra=_meta(),
     )
     feed_history: int = Field(
@@ -368,7 +459,7 @@ class SectionSpec:
 SECTIONS: list[SectionSpec] = [
     SectionSpec(
         "accounts", "Accounts and OAuth", 2, AccountsSettings,
-        description="Connect Twitch. YouTube arrives in Phase 6.",
+        description="Connect Twitch and YouTube.",
     ),
     SectionSpec("platforms", "Platforms", 2, PlatformsSettings, description="Which platforms to read from."),
     SectionSpec(

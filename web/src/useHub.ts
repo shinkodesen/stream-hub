@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DEFAULT_CHAT_PREFS } from './types'
-import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ReplyTarget, Snapshot } from './types'
+import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ReplyTarget, Snapshot, YouTubeInfo, YouTubeQuota } from './types'
 
 export interface HubState {
   connected: boolean
@@ -16,6 +16,7 @@ export interface HubState {
   /** Start time of the phrase being transcribed, or null. */
   transcribingSince: string | null
   transcribing: boolean
+  youtube: YouTubeInfo | null
 }
 
 const initial: HubState = {
@@ -31,6 +32,7 @@ const initial: HubState = {
   replyDefault: 'live',
   transcribing: false,
   transcribingSince: null,
+  youtube: null,
 }
 
 type Message =
@@ -39,6 +41,8 @@ type Message =
   | { type: 'status'; data: ConnectorStatus }
   | { type: 'live_state'; data: LiveState }
   | { type: 'transcription'; data: { processing: boolean; since: string | null } }
+  | { type: 'youtube.info'; data: YouTubeInfo }
+  | { type: 'youtube.quota'; data: YouTubeQuota }
   | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
 
 /** Insert keeping time order. Voice segments can arrive after newer chat. */
@@ -66,7 +70,12 @@ function reduce(state: HubState, msg: Message): HubState {
         replyDefault: msg.data.reply_default ?? 'live',
         transcribing: Boolean(msg.data.transcribing),
         transcribingSince: null,
+        youtube: msg.data.youtube ?? null,
       }
+    case 'youtube.info':
+      return { ...state, youtube: msg.data }
+    case 'youtube.quota':
+      return state.youtube ? { ...state, youtube: { ...state.youtube, quota: msg.data } } : state
     case 'event':
       return { ...state, feed: insertSorted(state.feed, msg.data, state.chatPrefs.feed_history) }
     case 'status':

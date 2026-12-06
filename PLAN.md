@@ -508,10 +508,10 @@ stream-hub/
 |---|---|---|
 | **1. Foundation** | uv project, FastAPI, event bus, SQLite, sessions, settings framework + keyring, Server and Data settings, first-run wizard shell, dashboard shell, fake-event button | The dashboard shows fake events live, and settings save and reload |
 | **2. Twitch + Streamer.bot** | Twitch OAuth, EventSub chat and events, Accounts, Platforms, Streamer.bot and Chat feed settings, feed rendering, reply box through Streamer.bot | Live Twitch chat and events appear in the feed, and replies post as the bot |
-| **3. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear |
-| **4. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
-| **5. YouTube** | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
-| **6. Transcription** | GPU worker, capture-anchored timestamps, transcript storage, voice rows in feed, timeline page, exports, optional mic recording | The voice transcript lines up with chat and events and exports cleanly |
+| **3. Transcription** | GPU worker, capture-anchored timestamps, transcript storage, voice rows in feed, timeline page, exports, optional mic recording | The voice transcript lines up with chat and events and exports cleanly |
+| **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear |
+| **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
+| **6. YouTube** | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
 | **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |
 
 ---

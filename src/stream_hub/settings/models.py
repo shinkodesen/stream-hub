@@ -215,7 +215,7 @@ class ChatSettings(SectionModel):
 
 
 class TranscriptionSettings(SectionModel):
-    # Microphone, model and GPU settings arrive with the transcription worker in Phase 6.
+    # Microphone, model and GPU settings arrive with the transcription worker in Phase 3.
     save_text_files: bool = Field(
         True,
         title="Save transcripts as text files",
@@ -274,7 +274,7 @@ class SectionSpec:
 SECTIONS: list[SectionSpec] = [
     SectionSpec(
         "accounts", "Accounts and OAuth", 2, AccountsSettings,
-        description="Connect Twitch. YouTube arrives in Phase 5.",
+        description="Connect Twitch. YouTube arrives in Phase 6.",
     ),
     SectionSpec("platforms", "Platforms", 2, PlatformsSettings, description="Which platforms to read from."),
     SectionSpec(
@@ -282,14 +282,14 @@ SECTIONS: list[SectionSpec] = [
         description="Outgoing chat through your bot account.",
     ),
     SectionSpec("chat", "Chat feed", 2, ChatSettings, description="Bot messages and which events show in the feed."),
-    SectionSpec("obs", "OBS", 3, description="obs-websocket connection and stats warnings."),
-    SectionSpec("touchportal", "Touch Portal", 4, description="Plugin, states and events."),
+    SectionSpec("obs", "OBS", 4, description="obs-websocket connection and stats warnings."),
+    SectionSpec("touchportal", "Touch Portal", 5, description="Plugin, states and events."),
     SectionSpec(
         "transcription",
         "Transcription",
-        6,
+        3,
         TranscriptionSettings,
-        description="Transcript text files. Microphone, model and GPU settings arrive in Phase 6.",
+        description="Transcript text files. Microphone, model and GPU settings arrive in Phase 3.",
     ),
     SectionSpec(
         "data", "Data", 1, DataSettings, description="Retention, backups and export defaults."

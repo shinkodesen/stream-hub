@@ -84,10 +84,10 @@ Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_
 
 1. ~~Foundation: server, event bus, database, settings, dashboard shell~~ ✅
 2. ~~Twitch + Streamer.bot: sign-in, chat and events, replies as your bot~~ ✅ (awaiting a live check)
-3. OBS
-4. Touch Portal
-5. YouTube
-6. Transcription and session timeline
+3. Transcription and session timeline
+4. OBS
+5. Touch Portal
+6. YouTube
 7. Polish
 
 Details for each phase are in [PLAN.md](PLAN.md#17-build-phases).

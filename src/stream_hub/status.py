@@ -9,10 +9,10 @@ from .models import ConnectorState, ConnectorStatus, utcnow
 PLANNED_CONNECTORS: list[tuple[str, str, int]] = [
     ("twitch", "Twitch", 2),
     ("streamerbot", "Streamer.bot", 2),
-    ("obs", "OBS", 3),
-    ("touchportal", "Touch Portal", 4),
-    ("youtube", "YouTube", 5),
-    ("transcription", "Transcription", 6),
+    ("transcription", "Transcription", 3),
+    ("obs", "OBS", 4),
+    ("touchportal", "Touch Portal", 5),
+    ("youtube", "YouTube", 6),
 ]
 
 

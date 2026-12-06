@@ -222,6 +222,30 @@ class Database:
         items.reverse()
         return items
 
+    async def latest_event(self, kinds: list[str]) -> dict[str, Any] | None:
+        """The most recent stored event of any of these kinds (used to restore Touch Portal states)."""
+        if not kinds:
+            return None
+        marks = ",".join("?" * len(kinds))
+        async with self.conn.execute(
+            f"SELECT ts, platform, kind, user_name, payload_json FROM events WHERE kind IN ({marks}) "
+            "ORDER BY ts DESC LIMIT 1",
+            kinds,
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        return {**{k: row[k] for k in ("ts", "platform", "kind", "user_name")}, "payload": json.loads(row["payload_json"])}
+
+    async def session_event_totals(self, session_id: int) -> dict[str, dict[str, int]]:
+        """Per kind: how many events, and the sum of their `count` (gift bombs) for a session."""
+        async with self.conn.execute(
+            "SELECT kind, COUNT(*) AS n, COALESCE(SUM(CAST(json_extract(payload_json, '$.count') AS INTEGER)), 0) AS total "
+            "FROM events WHERE session_id = ? GROUP BY kind",
+            (session_id,),
+        ) as cur:
+            return {r["kind"]: {"events": r["n"], "count": r["total"]} for r in await cur.fetchall()}
+
     # ----- sessions ---------------------------------------------------------
 
     async def create_session(self, started_at: str) -> int:

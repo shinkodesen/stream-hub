@@ -3,6 +3,7 @@ import { api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { TouchPortalPanel } from '../components/TouchPortalPanel'
 import type { HubState } from '../useHub'
 import { SectionForm } from './Settings'
 
@@ -27,7 +28,12 @@ const STEPS: Step[] = [
   { id: 'youtube', title: 'YouTube', phase: 6, blurb: 'Connect your channel for live chat, memberships and Super Chats.' },
   { id: 'streamerbot', title: 'Streamer.bot', connector: 'streamerbot', blurb: 'Send replies as your bot account through Streamer.bot.' },
   { id: 'obs', title: 'OBS', connector: 'obs', blurb: 'Switch scenes, mute your mic and see stream warnings from the dashboard through obs-websocket.' },
-  { id: 'touchportal', title: 'Touch Portal', phase: 5, blurb: 'Install the plugin so your tablet deck can control the hub.' },
+  {
+    id: 'touchportal',
+    title: 'Touch Portal',
+    connector: 'touchportal',
+    blurb: "Install the plugin so your tablet deck can switch scenes, mute your mic, send chat and show live states. Skip this if you don't use Touch Portal.",
+  },
   { id: 'transcription', title: 'Transcription', phase: 3, blurb: 'Pick your microphone and model for the voice transcript.' },
   { id: 'done', title: "You're set", blurb: 'Open the dashboard to see your feed. Try a fake event to see how it looks.' },
 ]
@@ -97,6 +103,12 @@ export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
           <>
             <SectionForm sectionId="obs" restartRequired={hub.restartRequired} />
             <ObsPanel status={hub.status.obs} obs={hub.obs} />
+          </>
+        )}
+        {step.id === 'touchportal' && (
+          <>
+            <SectionForm sectionId="touchportal" restartRequired={hub.restartRequired} />
+            <TouchPortalPanel status={hub.status.touchportal} />
           </>
         )}
         {error && <p className="error">{error}</p>}

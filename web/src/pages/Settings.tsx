@@ -4,6 +4,7 @@ import { AccountsPanel } from '../components/AccountsPanel'
 import { FieldInput } from '../components/FieldInput'
 import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { TouchPortalPanel } from '../components/TouchPortalPanel'
 import { formatBytes, formatDateTime } from '../format'
 import type { ApplyMode, ConnectorStatus, ObsState, SectionDesc, SectionDetail, SettingValue } from '../types'
 import { EMPTY_OBS } from '../types'
@@ -367,6 +368,7 @@ export function Settings({
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
                 {section.id === 'streamerbot' && <StreamerbotPanel status={statuses.streamerbot} />}
                 {section.id === 'obs' && <ObsPanel status={statuses.obs} obs={obs} />}
+                {section.id === 'touchportal' && <TouchPortalPanel status={statuses.touchportal} />}
                 {section.id === 'server' && (
                   <>
                     <LanPanel key={`lan-${restartRequired.join()}`} />

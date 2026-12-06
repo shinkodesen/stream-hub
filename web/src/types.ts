@@ -97,6 +97,22 @@ export interface StreamerbotInfo {
   actions: { id: string; name: string; group: string; enabled: boolean }[]
 }
 
+export interface TouchPortalInfo {
+  connected: boolean
+  /** Touch Portal sent closePlugin; stays off until Reconnect. */
+  paused: boolean
+  address: string
+  plugin_id: string
+  plugin_version: number
+  api_version: number
+  touchportal_version: string | null
+  touchportal_api: number | null
+  installed_plugin_version: number | null
+  states: Record<string, string>
+  status: ConnectorStatus | null
+  download: string
+}
+
 export interface Snapshot {
   version: string
   feed: HubEvent[]

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { FieldInput } from '../components/FieldInput'
+import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
 import { formatBytes, formatDateTime } from '../format'
-import type { ApplyMode, ConnectorStatus, SectionDesc, SectionDetail, SettingValue } from '../types'
+import type { ApplyMode, ConnectorStatus, ObsState, SectionDesc, SectionDetail, SettingValue } from '../types'
+import { EMPTY_OBS } from '../types'
 
 const APPLY_LABELS: Record<ApplyMode, string> = {
   live: 'Live',
@@ -277,10 +279,12 @@ export function Settings({
   restartRequired,
   statuses,
   onRunWizard,
+  obs = EMPTY_OBS,
 }: {
   restartRequired: string[]
   statuses: Record<string, ConnectorStatus>
   onRunWizard: () => void
+  obs?: ObsState
 }) {
   const [sections, setSections] = useState<SectionDesc[]>([])
   const [selected, setSelected] = useState<string>(() => sessionStorage.getItem('settingsSection') ?? 'server')
@@ -362,6 +366,7 @@ export function Settings({
               <>
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
                 {section.id === 'streamerbot' && <StreamerbotPanel status={statuses.streamerbot} />}
+                {section.id === 'obs' && <ObsPanel status={statuses.obs} obs={obs} />}
                 {section.id === 'server' && (
                   <>
                     <LanPanel key={`lan-${restartRequired.join()}`} />

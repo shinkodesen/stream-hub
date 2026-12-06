@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_CHAT_PREFS } from './types'
-import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ReplyTarget, Snapshot } from './types'
+import { DEFAULT_CHAT_PREFS, EMPTY_OBS } from './types'
+import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ObsMeter, ObsState, ReplyTarget, Snapshot } from './types'
 
 export interface HubState {
   connected: boolean
@@ -13,6 +13,7 @@ export interface HubState {
   wizardCompleted: boolean
   chatPrefs: ChatPrefs
   replyDefault: ReplyTarget
+  obs: ObsState
 }
 
 const initial: HubState = {
@@ -26,6 +27,7 @@ const initial: HubState = {
   wizardCompleted: true,
   chatPrefs: DEFAULT_CHAT_PREFS,
   replyDefault: 'live',
+  obs: EMPTY_OBS,
 }
 
 type Message =
@@ -33,6 +35,8 @@ type Message =
   | { type: 'event'; data: HubEvent }
   | { type: 'status'; data: ConnectorStatus }
   | { type: 'live_state'; data: LiveState }
+  | { type: 'obs'; data: Omit<ObsState, 'stats' | 'warnings'> }
+  | { type: 'obs.stats'; data: Pick<ObsState, 'stats' | 'warnings'> }
   | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
 
 /** Insert keeping time order. Voice segments can arrive after newer chat. */
@@ -58,6 +62,7 @@ function reduce(state: HubState, msg: Message): HubState {
         wizardCompleted: msg.data.wizard_completed,
         chatPrefs: { ...DEFAULT_CHAT_PREFS, ...msg.data.chat_prefs },
         replyDefault: msg.data.reply_default ?? 'live',
+        obs: msg.data.obs ?? EMPTY_OBS,
       }
     case 'event':
       return { ...state, feed: insertSorted(state.feed, msg.data, state.chatPrefs.feed_history) }
@@ -65,6 +70,10 @@ function reduce(state: HubState, msg: Message): HubState {
       return { ...state, status: { ...state.status, [msg.data.name]: msg.data } }
     case 'live_state':
       return { ...state, live: msg.data }
+    case 'obs':
+      return { ...state, obs: { ...state.obs, ...msg.data } }
+    case 'obs.stats':
+      return { ...state, obs: { ...state.obs, ...msg.data } }
     case 'settings.changed':
       return {
         ...state,
@@ -81,6 +90,33 @@ function reduce(state: HubState, msg: Message): HubState {
     default:
       return state
   }
+}
+
+// The mic meter bypasses HubState so it doesn't re-render the whole dashboard.
+const meterListeners = new Set<(m: ObsMeter | null) => void>()
+let lastMeter: ObsMeter | null = null
+
+function emitMeter(m: ObsMeter | null) {
+  lastMeter = m
+  meterListeners.forEach((fn) => fn(m))
+}
+
+export function useObsMeter(): ObsMeter | null {
+  const [meter, setMeter] = useState<ObsMeter | null>(lastMeter)
+  useEffect(() => {
+    let stale: ReturnType<typeof setTimeout> | undefined
+    const onMeter = (m: ObsMeter | null) => {
+      setMeter(m)
+      clearTimeout(stale)
+      stale = setTimeout(() => setMeter(null), 1000) // OBS went quiet or away
+    }
+    meterListeners.add(onMeter)
+    return () => {
+      clearTimeout(stale)
+      meterListeners.delete(onMeter)
+    }
+  }, [])
+  return meter
 }
 
 export function useHub(): HubState {
@@ -100,7 +136,11 @@ export function useHub(): HubState {
         setState((s) => ({ ...s, connected: true }))
       }
       ws.onmessage = (m) => {
-        const msg = JSON.parse(m.data as string) as Message
+        const msg = JSON.parse(m.data as string) as Message | { type: 'obs.meter'; data: ObsMeter }
+        if (msg.type === 'obs.meter') {
+          emitMeter(msg.data) // 10 times a second: only the meter re-renders
+          return
+        }
         setState((s) => reduce(s, msg))
       }
       ws.onclose = () => {

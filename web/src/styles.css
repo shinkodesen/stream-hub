@@ -204,3 +204,27 @@ a { color: var(--accent); }
 .connect-twitch { background: #9146ff; border-color: #9146ff; color: #fff; font-weight: 600; }
 .feed-card .jump { bottom: 72px; }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
+
+/* Phase 4: OBS card */
+.btn-danger { border-color: var(--error); color: var(--error); }
+.obs-tag { background: var(--warn-bg); color: var(--warn); margin-left: auto; }
+.obs-warnings { list-style: none; margin: 0 0 10px; padding: 8px 10px; background: var(--warn-bg); color: var(--warn); border-radius: var(--radius); display: grid; gap: 4px; font-size: 12px; }
+.obs-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.obs-scene { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 8px 6px; font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obs-scene:hover { border-color: var(--text-3); }
+.obs-scene.preview { border-color: var(--ok); }
+.obs-scene.program { background: #4a1d1d; border-color: var(--error); font-weight: 600; }
+.obs-transition { width: 100%; margin-bottom: 10px; }
+.obs-mic { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.obs-mute { flex: none; min-width: 120px; }
+.obs-mute.muted { border-color: var(--error); color: var(--error); }
+.obs-meter { flex: 1; height: 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.obs-meter-fill { height: 100%; background: var(--ok); transition: width 0.08s linear; }
+.obs-meter-fill.hot { background: var(--error); }
+.obs-meter.muted .obs-meter-fill { background: var(--text-3); }
+.obs-outputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.obs-output { display: flex; align-items: center; justify-content: space-between; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; }
+.obs-output.on { border-color: var(--error); }
+.obs-output-label { font-weight: 600; font-size: 13px; }
+.obs-sources ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.obs-stats { margin: 8px 0 0; }

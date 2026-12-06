@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
+import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
 import type { HubState } from '../useHub'
 import { SectionForm } from './Settings'
@@ -25,7 +26,7 @@ const STEPS: Step[] = [
   { id: 'twitch', title: 'Twitch', connector: 'twitch', blurb: 'Connect your broadcaster account so chat and events show up in your feed.' },
   { id: 'youtube', title: 'YouTube', phase: 6, blurb: 'Connect your channel for live chat, memberships and Super Chats.' },
   { id: 'streamerbot', title: 'Streamer.bot', connector: 'streamerbot', blurb: 'Send replies as your bot account through Streamer.bot.' },
-  { id: 'obs', title: 'OBS', phase: 4, blurb: 'Control scenes and see stream stats through obs-websocket.' },
+  { id: 'obs', title: 'OBS', connector: 'obs', blurb: 'Switch scenes, mute your mic and see stream warnings from the dashboard through obs-websocket.' },
   { id: 'touchportal', title: 'Touch Portal', phase: 5, blurb: 'Install the plugin so your tablet deck can control the hub.' },
   { id: 'transcription', title: 'Transcription', phase: 3, blurb: 'Pick your microphone and model for the voice transcript.' },
   { id: 'done', title: "You're set", blurb: 'Open the dashboard to see your feed. Try a fake event to see how it looks.' },
@@ -90,6 +91,12 @@ export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
           <>
             <SectionForm sectionId="streamerbot" restartRequired={hub.restartRequired} />
             <StreamerbotPanel status={hub.status.streamerbot} />
+          </>
+        )}
+        {step.id === 'obs' && (
+          <>
+            <SectionForm sectionId="obs" restartRequired={hub.restartRequired} />
+            <ObsPanel status={hub.status.obs} obs={hub.obs} />
           </>
         )}
         {error && <p className="error">{error}</p>}

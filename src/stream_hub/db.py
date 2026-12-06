@@ -103,7 +103,7 @@ SELECT * FROM (
     UNION ALL
     SELECT id, session_id, start_ts AS ts, 'hub' AS platform, 'transcript' AS kind,
            NULL AS user_json, payload_json
-      FROM transcript_segments WHERE hidden = 0
+      FROM transcript_segments
 )
 WHERE (:session_id IS NULL OR session_id = :session_id)
 ORDER BY ts DESC
@@ -204,7 +204,11 @@ class Database:
         return cur.rowcount == 1
 
     async def feed(self, limit: int = 200, session_id: int | None = None) -> list[dict[str, Any]]:
-        """Merged chat + events + transcript, oldest first."""
+        """Merged chat + events + transcript, oldest first.
+
+        Includes low-confidence voice (payload ``hidden: true``); the dashboard
+        hides it unless asked to show it.
+        """
         async with self.conn.execute(FEED_QUERY, {"session_id": session_id, "limit": limit}) as cur:
             rows = await cur.fetchall()
         items = [

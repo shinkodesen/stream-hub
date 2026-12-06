@@ -76,16 +76,17 @@ def bot_chat() -> HubEvent:
     )
 
 
-def transcript() -> HubEvent:
+def transcript(hidden: bool = False) -> HubEvent:
     start = utcnow() - timedelta(seconds=3)
-    text = random.choice(VOICE_LINES)
+    text = random.choice(["mm", "uh", "[music]", "Thank you."]) if hidden else random.choice(VOICE_LINES)
     return HubEvent(
         ts=start, platform=Platform.HUB, kind=EventKind.TRANSCRIPT,
         payload={
             "text": text,
             "end_ts": (start + timedelta(seconds=2.5)).isoformat(),
-            "avg_logprob": -0.2,
-            "no_speech_prob": 0.01,
+            "avg_logprob": -1.4 if hidden else -0.2,
+            "no_speech_prob": 0.7 if hidden else 0.01,
+            "hidden": hidden,
         },
     )
 
@@ -123,6 +124,7 @@ FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "emote_chat": ("Chat with emotes", emote_chat),
     "bot_chat": ("Bot message", bot_chat),
     "transcript": ("Voice segment", transcript),
+    "transcript_hidden": ("Voice (low confidence)", lambda: transcript(hidden=True)),
     "follow": ("Follow", _simple(EventKind.FOLLOW, dict)),
     "subscribe": ("Subscribe", _simple(EventKind.SUBSCRIBE, lambda: {"tier": "1000", "gifted": False})),
     "resub": ("Resub", _simple(EventKind.RESUB, lambda: {"tier": "1000", "months": random.randint(2, 40),

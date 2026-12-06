@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** Phase 1 (foundation) complete: server, event bus, database, settings page, setup wizard shell and dashboard with fake events. Platform connections come next. See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -45,7 +45,7 @@ Transcriber (GPU) ──┘   (separate process)
 
 - A **Twitch developer app** with the redirect URI `http://localhost:3000/auth/twitch/callback`
 - A **Google Cloud project** with the YouTube Data API v3 enabled and a Desktop OAuth client. Set the consent screen to **In production** so refresh tokens don't expire after 7 days.
-- A **Streamer.bot action** named `Hub: Send Chat` (setup steps will be in the app)
+- A **Streamer.bot action** named `Hub: Send Chat` (setup steps are under Settings, Streamer.bot)
 
 ## Getting started
 
@@ -78,10 +78,12 @@ cd web; npm run dev
 
 `npm run dev` serves the UI with hot reload on http://localhost:5173 and proxies the API to a hub running on port 3000.
 
+Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock) and `STREAM_HUB_STREAMERBOT_URL`.
+
 ## Roadmap
 
 1. ~~Foundation: server, event bus, database, settings, dashboard shell~~ ✅
-2. Twitch + Streamer.bot
+2. ~~Twitch + Streamer.bot: sign-in, chat and events, replies as your bot~~ ✅ (awaiting a live check)
 3. OBS
 4. Touch Portal
 5. YouTube

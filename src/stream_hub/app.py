@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,16 +17,18 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
 from .bus import EventBus
+from .connectors.streamerbot import StreamerbotConnector
 from .config import Bootstrap
 from .db import Database
 from .logging_setup import set_level
 from .maintenance import Maintenance
-from .models import HubEvent
+from .models import HubEvent, Platform
 from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
 from .sessions import SessionManager
 from .settings import SettingsService
 from .status import StatusRegistry
 from .transcripts import TranscriptFiles
+from .twitch import TwitchAuth, TwitchConnector
 
 if TYPE_CHECKING:
     import uvicorn
@@ -39,7 +42,11 @@ class Hub:
     """Owns every service. One instance per app run."""
 
     def __init__(
-        self, bootstrap: Bootstrap, secrets: SecretStore | None = None, db_path: Path | str | None = None
+        self,
+        bootstrap: Bootstrap,
+        secrets: SecretStore | None = None,
+        db_path: Path | str | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.bootstrap = bootstrap
         self.secrets: SecretStore = secrets or KeyringSecretStore()
@@ -52,6 +59,15 @@ class Hub:
         )
         self.maintenance = Maintenance(self.db, self.settings, bootstrap)
         self.transcripts = TranscriptFiles(self.db, self.settings, bootstrap)
+        self.http = httpx.AsyncClient(
+            transport=http_transport, timeout=15.0, headers={"User-Agent": f"stream-hub/{__version__}"}
+        )
+        self.twitch_auth = TwitchAuth(self.secrets, self.settings, bootstrap, self.bus, self.http)
+        self.twitch = TwitchConnector(
+            self.bus, self.status, self.settings, self.twitch_auth,
+            is_live=lambda: Platform.TWITCH in self.sessions.live,
+        )
+        self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -72,12 +88,19 @@ class Hub:
         if self.lan_active:
             self.lan_token = ensure_lan_token(self.secrets)
         await self.maintenance.start()
+        await self.twitch_auth.start()
+        await self.twitch.start()
+        await self.streamerbot.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.streamerbot.stop()
+        await self.twitch.stop()
+        await self.twitch_auth.stop()
         await self.maintenance.stop()
         await self.sessions.stop()
         await self.db.close()
+        await self.http.aclose()
 
     async def _store_event(self, event: HubEvent) -> None:
         await self.db.store_event(event)
@@ -106,11 +129,13 @@ class Hub:
     async def snapshot(self) -> dict[str, Any]:
         return {
             "version": __version__,
-            "feed": await self.db.feed(limit=200),
+            "feed": await self.db.feed(limit=self.settings.chat.feed_history),
             "status": self.status.snapshot(),
             "live": self.sessions.snapshot(),
             "restart_required": self.settings.restart_required(),
             "wizard_completed": self.settings.wizard.completed,
+            "chat_prefs": self.settings.chat.model_dump(),
+            "reply_default": self.settings.streamerbot.default_reply_target,
         }
 
 
@@ -132,9 +157,12 @@ It includes the access token.</p></body>"""
 
 
 def create_app(
-    bootstrap: Bootstrap, secrets: SecretStore | None = None, db_path: Path | str | None = None
+    bootstrap: Bootstrap,
+    secrets: SecretStore | None = None,
+    db_path: Path | str | None = None,
+    http_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
-    hub = Hub(bootstrap, secrets=secrets, db_path=db_path)
+    hub = Hub(bootstrap, secrets=secrets, db_path=db_path, http_transport=http_transport)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -174,10 +202,14 @@ def create_app(
             return await call_next(request)
         return HTMLResponse(LAN_DENIED_PAGE, status_code=401)
 
+    from .api.auth import router as auth_router
+    from .api.chat import router as chat_router
     from .api.routes import router as api_router
     from .api.ws import router as ws_router
 
     app.include_router(api_router)
+    app.include_router(auth_router)
+    app.include_router(chat_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

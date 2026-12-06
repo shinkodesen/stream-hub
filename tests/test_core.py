@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
@@ -130,3 +131,15 @@ async def test_purge_before(db: Database):
 def test_bootstrap_paths():
     b = Bootstrap(data_dir=Path("X:/data"))
     assert b.db_path.name == "stream-hub.db" and b.log_dir.name == "logs"
+
+
+async def test_cancelled_backup_finishes_first(tmp_path):
+    database = Database(tmp_path / "hub.db")
+    await database.open()
+    task = asyncio.create_task(database.backup_to(tmp_path / "backup.db"))
+    await asyncio.sleep(0)  # let the backup start
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert (tmp_path / "backup.db").stat().st_size > 0
+    await database.close()

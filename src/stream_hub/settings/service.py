@@ -13,6 +13,10 @@ from ..db import Database
 from .models import (
     SECTIONS,
     SECTIONS_BY_ID,
+    AccountsSettings,
+    ChatSettings,
+    PlatformsSettings,
+    StreamerbotSettings,
     DataSettings,
     SectionModel,
     SectionSpec,
@@ -83,6 +87,22 @@ class SettingsService:
     @property
     def data(self) -> DataSettings:
         return self._typed("data", DataSettings)
+
+    @property
+    def accounts(self) -> AccountsSettings:
+        return self._typed("accounts", AccountsSettings)
+
+    @property
+    def platforms(self) -> PlatformsSettings:
+        return self._typed("platforms", PlatformsSettings)
+
+    @property
+    def streamerbot(self) -> StreamerbotSettings:
+        return self._typed("streamerbot", StreamerbotSettings)
+
+    @property
+    def chat(self) -> ChatSettings:
+        return self._typed("chat", ChatSettings)
 
     @property
     def transcription(self) -> TranscriptionSettings:

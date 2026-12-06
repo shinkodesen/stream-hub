@@ -163,7 +163,7 @@ a { color: var(--accent); }
 
 /* Wizard */
 .wizard { display: grid; grid-template-columns: 200px minmax(0, 560px); gap: 24px; justify-content: center; padding-top: 24px; }
-.wizard-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; color: var(--text-3); }
+.wizard-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; align-self: start; position: sticky; top: 16px; color: var(--text-3); }
 .wizard-steps li { padding: 6px 10px; border-radius: var(--radius); }
 .wizard-steps li.current { background: var(--surface); color: var(--text); }
 .wizard-steps li.done { color: var(--text-2); }
@@ -182,3 +182,25 @@ a { color: var(--accent); }
   .settings, .wizard { grid-template-columns: 1fr; }
   .settings-nav { position: static; }
 }
+
+/* Phase 2: chat details, reply box, account panels */
+.emote { height: 1.6em; vertical-align: middle; margin: -0.3em 1px; }
+.mention { font-weight: 600; color: var(--accent); }
+.cheermote { font-weight: 600; color: var(--twitch); }
+.reply-to { display: block; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reply-box { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--border); margin: 8px -16px -14px; padding: 10px 16px; }
+.reply-box input[type=text] { flex: 1; min-width: 0; }
+.reply-box select, .reply-box input[type=text], .secret-field input { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 7px 10px; font: inherit; }
+.reply-count { font-size: 11px; color: var(--text-3); min-width: 32px; text-align: right; }
+.reply-error { margin: 6px 0 0; }
+.steps { padding-left: 20px; display: grid; gap: 10px; margin: 8px 0 16px; }
+.steps li::marker { color: var(--text-3); }
+.secret-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.secret-field input { width: 280px; max-width: 100%; }
+.status-line { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.action-list { list-style: none; padding: 0; margin: 8px 0; max-height: 220px; overflow-y: auto; font-size: 13px; }
+.action-list li { padding: 3px 0; border-bottom: 1px solid var(--border); }
+.badge-ok { color: var(--ok); }
+.connect-twitch { background: #9146ff; border-color: #9146ff; color: #fff; font-weight: 600; }
+.feed-card .jump { bottom: 72px; }
+.btn.disabled { opacity: 0.5; pointer-events: none; }

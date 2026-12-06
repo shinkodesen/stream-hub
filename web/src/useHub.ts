@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { ConnectorStatus, HubEvent, LiveState, Snapshot } from './types'
-
-const MAX_FEED = 500
+import { DEFAULT_CHAT_PREFS } from './types'
+import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ReplyTarget, Snapshot } from './types'
 
 export interface HubState {
   connected: boolean
@@ -12,6 +11,8 @@ export interface HubState {
   live: LiveState
   restartRequired: string[]
   wizardCompleted: boolean
+  chatPrefs: ChatPrefs
+  replyDefault: ReplyTarget
 }
 
 const initial: HubState = {
@@ -23,6 +24,8 @@ const initial: HubState = {
   live: { platforms: {}, unconfirmed: [], session_id: null, session_started_at: null },
   restartRequired: [],
   wizardCompleted: true,
+  chatPrefs: DEFAULT_CHAT_PREFS,
+  replyDefault: 'live',
 }
 
 type Message =
@@ -33,12 +36,12 @@ type Message =
   | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
 
 /** Insert keeping time order. Voice segments can arrive after newer chat. */
-function insertSorted(feed: HubEvent[], e: HubEvent): HubEvent[] {
+function insertSorted(feed: HubEvent[], e: HubEvent, max: number): HubEvent[] {
   if (feed.some((f) => f.id === e.id)) return feed
   let i = feed.length
   while (i > 0 && feed[i - 1].ts > e.ts) i--
   const next = [...feed.slice(0, i), e, ...feed.slice(i)]
-  return next.length > MAX_FEED ? next.slice(next.length - MAX_FEED) : next
+  return next.length > max ? next.slice(next.length - max) : next
 }
 
 function reduce(state: HubState, msg: Message): HubState {
@@ -53,9 +56,11 @@ function reduce(state: HubState, msg: Message): HubState {
         live: msg.data.live,
         restartRequired: msg.data.restart_required,
         wizardCompleted: msg.data.wizard_completed,
+        chatPrefs: { ...DEFAULT_CHAT_PREFS, ...msg.data.chat_prefs },
+        replyDefault: msg.data.reply_default ?? 'live',
       }
     case 'event':
-      return { ...state, feed: insertSorted(state.feed, msg.data) }
+      return { ...state, feed: insertSorted(state.feed, msg.data, state.chatPrefs.feed_history) }
     case 'status':
       return { ...state, status: { ...state.status, [msg.data.name]: msg.data } }
     case 'live_state':
@@ -66,6 +71,12 @@ function reduce(state: HubState, msg: Message): HubState {
         restartRequired: msg.data.restart_required,
         wizardCompleted:
           msg.data.section === 'wizard' ? Boolean(msg.data.values.completed) : state.wizardCompleted,
+        chatPrefs:
+          msg.data.section === 'chat' ? { ...DEFAULT_CHAT_PREFS, ...(msg.data.values as Partial<ChatPrefs>) } : state.chatPrefs,
+        replyDefault:
+          msg.data.section === 'streamerbot'
+            ? ((msg.data.values.default_reply_target as ReplyTarget) ?? state.replyDefault)
+            : state.replyDefault,
       }
     default:
       return state

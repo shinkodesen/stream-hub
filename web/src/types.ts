@@ -38,6 +38,65 @@ export interface LiveState {
   session_started_at: string | null
 }
 
+export type ReplyTarget = 'live' | 'twitch' | 'youtube'
+
+export interface ChatPrefs {
+  bot_messages: 'show' | 'dim' | 'hide'
+  bot_names: string
+  ignored_users: string
+  show_follows: boolean
+  show_subs: boolean
+  show_gift_subs: boolean
+  show_cheers: boolean
+  show_raids: boolean
+  show_redemptions: boolean
+  min_cheer_bits: number
+  min_raid_viewers: number
+  pin_raids: boolean
+  pin_gift_subs_at: number
+  feed_history: number
+}
+
+export const DEFAULT_CHAT_PREFS: ChatPrefs = {
+  bot_messages: 'dim',
+  bot_names: '',
+  ignored_users: '',
+  show_follows: true,
+  show_subs: true,
+  show_gift_subs: true,
+  show_cheers: true,
+  show_raids: true,
+  show_redemptions: true,
+  min_cheer_bits: 0,
+  min_raid_viewers: 0,
+  pin_raids: true,
+  pin_gift_subs_at: 5,
+  feed_history: 500,
+}
+
+export interface TwitchAuthStatus {
+  configured: boolean
+  client_id_set: boolean
+  client_secret_set: boolean
+  connected: boolean
+  login: string | null
+  display_name: string | null
+  user_id: string | null
+  missing_scopes: { scope: string; label: string }[]
+  redirect_uri: string
+  scopes: { scope: string; label: string }[]
+  error: string | null
+}
+
+export interface StreamerbotInfo {
+  connected: boolean
+  url: string
+  version: string | null
+  send_action: string
+  send_action_found: boolean | null
+  actions: { id: string; name: string; group: string; enabled: boolean }[]
+}
+
 export interface Snapshot {
   version: string
   feed: HubEvent[]
@@ -45,6 +104,8 @@ export interface Snapshot {
   live: LiveState
   restart_required: string[]
   wizard_completed: boolean
+  chat_prefs: ChatPrefs
+  reply_default: ReplyTarget
 }
 
 export type FieldType = 'bool' | 'int' | 'number' | 'str' | 'enum' | 'json'

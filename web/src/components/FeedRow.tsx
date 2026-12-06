@@ -16,20 +16,49 @@ function UserName({ e }: { e: HubEvent }) {
   )
 }
 
-export function FeedRow({ e }: { e: HubEvent }) {
+interface Fragment {
+  type: 'text' | 'emote' | 'mention' | 'cheermote'
+  text: string
+  url?: string
+}
+
+function ChatText({ e }: { e: HubEvent }) {
+  const fragments: Fragment[] | undefined = e.payload.fragments
+  if (!fragments) return <span className="text">{e.payload.text}</span>
+  return (
+    <span className="text">
+      {fragments.map((f, i) => {
+        if (f.type === 'emote' && f.url) {
+          return <img key={i} className="emote" src={f.url} alt={f.text} title={f.text} loading="lazy" />
+        }
+        if (f.type === 'mention') return <span key={i} className="mention">{f.text}</span>
+        if (f.type === 'cheermote') return <span key={i} className="cheermote">{f.text}</span>
+        return <span key={i}>{f.text}</span>
+      })}
+    </span>
+  )
+}
+
+/** bot: how a bot message shows ('show' or 'dim'; hidden ones aren't rendered). */
+export function FeedRow({ e, bot = false, dimBots = true }: { e: HubEvent; bot?: boolean; dimBots?: boolean }) {
   const time = <span className="ts">{formatTime(e.ts)}</span>
 
   if (e.kind === 'chat') {
-    const bot = e.user?.is_bot
+    const reply: { user?: string; text?: string } | undefined = e.payload.reply_to
     return (
-      <div className={`row row-chat${bot ? ' row-bot' : ''}`}>
+      <div className={`row row-chat${bot && dimBots ? ' row-bot' : ''}`}>
         {time}
         <span className="icon" aria-hidden>{bot ? '🤖' : '💬'}</span>
         <span className="body">
+          {reply && (
+            <span className="reply-to" title={reply.text}>
+              ↪ {reply.user}: {reply.text}
+            </span>
+          )}
           <PlatformTag platform={e.platform} />
           <UserName e={e} />
           <span className="sep">: </span>
-          <span className="text">{e.payload.text}</span>
+          <ChatText e={e} />
         </span>
       </div>
     )

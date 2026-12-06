@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { FeedRow } from '../components/FeedRow'
 import { StatusList } from '../components/StatusList'
-import { formatTime, isPinnable } from '../format'
-import type { HubEvent } from '../types'
+import { type FeedRules, feedRules, formatTime, isBot, isPinnable, isShown } from '../format'
+import type { HubEvent, ReplyTarget } from '../types'
 import type { HubState } from '../useHub'
 
 type Filter = 'voice' | 'chat' | 'events'
@@ -42,14 +42,82 @@ function useNow(intervalMs: number): number {
   return now
 }
 
-function Feed({ feed }: { feed: HubEvent[] }) {
+const TARGET_LABELS: Record<ReplyTarget, string> = { live: 'All live', twitch: 'Twitch', youtube: 'YouTube' }
+const MAX_REPLY = 500
+
+function ReplyBox({ hub }: { hub: HubState }) {
+  const [text, setText] = useState('')
+  const [target, setTarget] = useState<ReplyTarget>(hub.replyDefault)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const sb = hub.status.streamerbot
+  const ready = sb?.state === 'connected'
+
+  useEffect(() => setTarget(hub.replyDefault), [hub.replyDefault])
+
+  const send = async () => {
+    if (!text.trim() || sending) return
+    setSending(true)
+    setError(null)
+    try {
+      await api('/api/chat/send', { body: { message: text, target } })
+      setText('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <>
+      <form
+        className="reply-box"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void send()
+        }}
+      >
+        <select aria-label="Reply to" value={target} onChange={(e) => setTarget(e.target.value as ReplyTarget)}>
+          {(Object.keys(TARGET_LABELS) as ReplyTarget[]).map((t) => (
+            <option key={t} value={t}>{TARGET_LABELS[t]}</option>
+          ))}
+        </select>
+        <input
+          type="text"
+          aria-label="Reply as your bot"
+          placeholder={ready ? 'Reply as your bot…' : 'Connect Streamer.bot to reply (Settings, Streamer.bot)'}
+          value={text}
+          maxLength={MAX_REPLY}
+          disabled={!ready}
+          onChange={(e) => setText(e.target.value)}
+        />
+        {text.length > MAX_REPLY - 100 && <span className="reply-count">{MAX_REPLY - text.length}</span>}
+        <button type="submit" className="btn btn-primary" disabled={!ready || sending || !text.trim()}>
+          {sending ? 'Sending…' : 'Send'}
+        </button>
+      </form>
+      {error && <p className="error small reply-error">{error}</p>}
+    </>
+  )
+}
+
+function Feed({ hub }: { hub: HubState }) {
+  const feed = hub.feed
   const [filters, toggle] = useFilters()
   const listRef = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const now = useNow(1000)
+  const rules = useMemo(() => feedRules(hub.chatPrefs), [hub.chatPrefs])
 
-  const visible = useMemo(() => feed.filter((e) => filters[category(e)]), [feed, filters])
-  const pinned = visible.filter((e) => isPinnable(e) && now - Date.parse(e.ts) < PIN_MS)
+  const visible = useMemo(
+    () => feed.filter((e) => filters[category(e)] && isShown(e, rules)),
+    [feed, filters, rules],
+  )
+  const pinned = visible.filter((e) => isPinnable(e, rules) && now - Date.parse(e.ts) < PIN_MS)
+  const row = (e: HubEvent, key: string) => (
+    <FeedRow key={key} e={e} bot={isBot(e, rules)} dimBots={rules.prefs.bot_messages === 'dim'} />
+  )
 
   useLayoutEffect(() => {
     const el = listRef.current
@@ -80,9 +148,7 @@ function Feed({ feed }: { feed: HubEvent[] }) {
       </header>
       {pinned.length > 0 && (
         <div className="pinned">
-          {pinned.map((e) => (
-            <FeedRow key={`pin-${e.id}`} e={e} />
-          ))}
+          {pinned.map((e) => row(e, `pin-${e.id}`))}
         </div>
       )}
       <div className="feed" ref={listRef} onScroll={onScroll}>
@@ -92,7 +158,7 @@ function Feed({ feed }: { feed: HubEvent[] }) {
             <p className="muted">Chat, events and your voice show up here. Try a fake event from the panel on the right.</p>
           </div>
         ) : (
-          visible.map((e) => <FeedRow key={e.id} e={e} />)
+          visible.map((e) => row(e, e.id))
         )}
       </div>
       {!atBottom && (
@@ -105,6 +171,7 @@ function Feed({ feed }: { feed: HubEvent[] }) {
           Jump to latest
         </button>
       )}
+      <ReplyBox hub={hub} />
     </section>
   )
 }
@@ -146,8 +213,11 @@ function LiveCard({ hub }: { hub: HubState }) {
   )
 }
 
-function RecentEvents({ feed }: { feed: HubEvent[] }) {
-  const recent = feed.filter((e) => category(e) === 'events' && e.kind !== 'stream_state').slice(-20).reverse()
+function RecentEvents({ feed, rules }: { feed: HubEvent[]; rules: FeedRules }) {
+  const recent = feed
+    .filter((e) => category(e) === 'events' && e.kind !== 'stream_state' && isShown(e, rules))
+    .slice(-20)
+    .reverse()
   return (
     <section className="card">
       <h2>Recent events</h2>
@@ -204,10 +274,10 @@ function FakeEvents() {
 export function Dashboard({ hub }: { hub: HubState }) {
   return (
     <div className="dashboard">
-      <Feed feed={hub.feed} />
+      <Feed hub={hub} />
       <aside className="side">
         <LiveCard hub={hub} />
-        <RecentEvents feed={hub.feed} />
+        <RecentEvents feed={hub.feed} rules={feedRules(hub.chatPrefs)} />
         <section className="card">
           <h2>Connections</h2>
           <StatusList statuses={Object.values(hub.status)} />

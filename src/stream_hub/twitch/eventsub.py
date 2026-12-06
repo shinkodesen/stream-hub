@@ -1,0 +1,334 @@
+"""Twitch chat and events over an EventSub WebSocket.
+
+Flow: connect, read the welcome (session id), create subscriptions through
+Helix within 10 seconds, check whether the channel is live, then process
+notifications. Twitch sends keepalives; silence past the keepalive timeout
+means the connection is dead. ``session_reconnect`` hands over to a new URL
+that keeps the subscriptions: the new socket is opened before the old one
+closes.
+
+``channel.chat.notification`` is deliberately not subscribed: subs, gifts and
+raids already arrive as their own events, and both would duplicate them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+from collections import OrderedDict
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any
+
+import httpx
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
+
+from ..bus import EventBus
+from ..connectors import AuthError, Connector
+from ..models import EventKind, HubEvent, Platform, User, utcnow
+from ..settings import SettingsService
+from ..status import StatusRegistry
+from .auth import TwitchAuth
+
+EVENTSUB_URL = "wss://eventsub.wss.twitch.tv/ws"
+EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0"
+KEEPALIVE_GRACE_SECONDS = 10
+
+
+# (type, version, condition key for the channel, what the user would miss)
+def subscriptions_for(user_id: str) -> list[tuple[str, str, dict[str, str], str]]:
+    me = {"broadcaster_user_id": user_id}
+    return [
+        ("channel.chat.message", "1", {**me, "user_id": user_id}, "chat"),
+        ("channel.follow", "2", {**me, "moderator_user_id": user_id}, "follows"),
+        ("channel.subscribe", "1", me, "subs"),
+        ("channel.subscription.message", "1", me, "resubs"),
+        ("channel.subscription.gift", "1", me, "gift subs"),
+        ("channel.cheer", "1", me, "cheers"),
+        ("channel.raid", "1", {"to_broadcaster_user_id": user_id}, "raids"),
+        ("channel.channel_points_custom_reward_redemption.add", "1", me, "redemptions"),
+        ("stream.online", "1", me, "going live"),
+        ("stream.offline", "1", me, "going offline"),
+    ]
+
+
+def _ts(value: str | None) -> datetime:
+    if not value:
+        return utcnow()
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _names(csv: str) -> set[str]:
+    return {n.strip().lower().lstrip("@") for n in csv.split(",") if n.strip()}
+
+
+class EventMapper:
+    """Turns EventSub notifications into hub events."""
+
+    def __init__(self, bot_names: Callable[[], set[str]] = set) -> None:
+        self.bot_names = bot_names
+
+    def user(self, ev: dict[str, Any], prefix: str = "user", **extra: Any) -> User | None:
+        user_id = ev.get(f"{prefix}_id")
+        if not user_id:
+            return None
+        login = ev.get(f"{prefix}_login") or ""
+        return User(
+            id=str(user_id),
+            login=login,
+            display_name=ev.get(f"{prefix}_name") or login,
+            platform=Platform.TWITCH,
+            is_bot=login.lower() in self.bot_names(),
+            **extra,
+        )
+
+    @staticmethod
+    def anonymous() -> User:
+        return User(id="anonymous", login="anonymous", display_name="Anonymous", platform=Platform.TWITCH)
+
+    def map(self, sub_type: str, ev: dict[str, Any], message_id: str, message_ts: str | None) -> HubEvent | None:
+        def event(kind: EventKind, user: User | None, payload: dict[str, Any], ts: str | None = None,
+                  id_: str | None = None) -> HubEvent:
+            return HubEvent(
+                id=id_ or f"twitch-{message_id}", ts=_ts(ts or message_ts), platform=Platform.TWITCH,
+                kind=kind, user=user, payload=payload,
+            )
+
+        if sub_type == "channel.chat.message":
+            return self.chat(ev, message_ts)
+        if sub_type == "channel.follow":
+            return event(EventKind.FOLLOW, self.user(ev), {}, ev.get("followed_at"))
+        if sub_type == "channel.subscribe":
+            if ev.get("is_gift"):
+                return None  # covered by the gift event, which names the gifter
+            return event(EventKind.SUBSCRIBE, self.user(ev), {"tier": ev.get("tier"), "gifted": False})
+        if sub_type == "channel.subscription.message":
+            return event(
+                EventKind.RESUB, self.user(ev),
+                {
+                    "tier": ev.get("tier"),
+                    "months": ev.get("cumulative_months"),
+                    "streak": ev.get("streak_months"),
+                    "message": (ev.get("message") or {}).get("text") or "",
+                },
+            )
+        if sub_type == "channel.subscription.gift":
+            anonymous = bool(ev.get("is_anonymous"))
+            return event(
+                EventKind.GIFT_SUBS, self.anonymous() if anonymous else self.user(ev),
+                {"count": ev.get("total") or 1, "tier": ev.get("tier"), "anonymous": anonymous,
+                 "cumulative": ev.get("cumulative_total")},
+            )
+        if sub_type == "channel.cheer":
+            anonymous = bool(ev.get("is_anonymous"))
+            return event(
+                EventKind.CHEER, self.anonymous() if anonymous else self.user(ev),
+                {"bits": ev.get("bits") or 0, "message": ev.get("message") or "", "anonymous": anonymous},
+            )
+        if sub_type == "channel.raid":
+            return event(EventKind.RAID, self.user(ev, "from_broadcaster_user"), {"viewers": ev.get("viewers") or 0})
+        if sub_type == "channel.channel_points_custom_reward_redemption.add":
+            reward = ev.get("reward") or {}
+            return event(
+                EventKind.REDEMPTION, self.user(ev),
+                {"reward": reward.get("title") or "Reward", "cost": reward.get("cost"),
+                 "input": ev.get("user_input") or ""},
+                ev.get("redeemed_at"), id_=f"twitch-redemption-{ev.get('id') or message_id}",
+            )
+        if sub_type == "stream.online":
+            return stream_state(True, ev.get("started_at"), f"twitch-online-{ev.get('id') or message_id}")
+        if sub_type == "stream.offline":
+            return stream_state(False, message_ts, f"twitch-{message_id}")
+        return None
+
+    def chat(self, ev: dict[str, Any], message_ts: str | None) -> HubEvent:
+        message = ev.get("message") or {}
+        fragments: list[dict[str, Any]] = []
+        for frag in message.get("fragments") or []:
+            kind = frag.get("type")
+            if kind == "emote" and frag.get("emote"):
+                emote_id = frag["emote"]["id"]
+                fragments.append({"type": "emote", "text": frag["text"], "id": emote_id,
+                                  "url": EMOTE_URL.format(id=emote_id)})
+            elif kind == "mention":
+                fragments.append({"type": "mention", "text": frag["text"]})
+            elif kind == "cheermote":
+                fragments.append({"type": "cheermote", "text": frag["text"],
+                                  "bits": (frag.get("cheermote") or {}).get("bits")})
+            else:
+                fragments.append({"type": "text", "text": frag.get("text", "")})
+        payload: dict[str, Any] = {"text": message.get("text", "")}
+        if any(f["type"] != "text" for f in fragments):
+            payload["fragments"] = fragments
+        if ev.get("reply"):
+            payload["reply_to"] = {
+                "user": ev["reply"].get("parent_user_name"),
+                "text": ev["reply"].get("parent_message_body"),
+            }
+        if ev.get("cheer"):
+            payload["bits"] = ev["cheer"].get("bits")
+        badges = [b["set_id"] for b in ev.get("badges") or [] if b.get("set_id")]
+        user = self.user(ev, "chatter_user", badges=badges, color=ev.get("color") or None)
+        return HubEvent(
+            id=f"twitch-chat-{ev.get('message_id')}", ts=_ts(message_ts), platform=Platform.TWITCH,
+            kind=EventKind.CHAT, user=user, payload=payload,
+        )
+
+
+def stream_state(live: bool, ts: str | None, id_: str, **extra: Any) -> HubEvent:
+    return HubEvent(
+        id=id_, ts=_ts(ts), platform=Platform.TWITCH, kind=EventKind.STREAM_STATE,
+        payload={"live": live, **extra},
+    )
+
+
+class TwitchConnector(Connector):
+    name = "twitch"
+    watches = ("platforms", "accounts")
+
+    def __init__(
+        self, bus: EventBus, status: StatusRegistry, settings: SettingsService, auth: TwitchAuth,
+        is_live: Callable[[], bool],
+    ) -> None:
+        super().__init__(bus, status)
+        self.settings = settings
+        self.auth = auth
+        self.is_live = is_live
+        self.url = os.environ.get("STREAM_HUB_TWITCH_EVENTSUB_URL", EVENTSUB_URL)
+        self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names))
+        self._seen: OrderedDict[str, None] = OrderedDict()
+        self.missing: list[str] = []  # what isn't subscribed, for the status detail
+        bus.on_notice("twitch.auth", self._on_auth_changed)
+        bus.on_notice("secret.changed", self._on_secret_changed)
+
+    def configured(self) -> str | None:
+        if not self.settings.platforms.twitch_enabled:
+            return "Turned off in Settings, Platforms"
+        if self.auth.credentials() is None:
+            return "Add your Twitch app in Settings, Accounts"
+        if self.auth.tokens() is None:
+            return "Connect your Twitch account in Settings, Accounts"
+        return None
+
+    async def _on_secret_changed(self, data: dict[str, Any]) -> None:
+        if data.get("name") == "twitch_client_secret":
+            self.request_restart()
+
+    async def _on_auth_changed(self, _: dict[str, Any]) -> None:
+        # Can fire from inside run() (a rejected refresh disconnects), so restart separately.
+        self.request_restart()
+
+    # ----- connection -------------------------------------------------------
+
+    async def run(self) -> None:
+        _, tokens = self.auth.require()
+        ws = await connect(self.url, max_size=2**20)
+        try:
+            welcome = await self._read_welcome(ws)
+            session = welcome["payload"]["session"]
+            keepalive = float(session.get("keepalive_timeout_seconds") or 10)
+            await self._subscribe(session["id"], tokens.user_id)
+            await self._check_live(tokens.user_id)
+            await self.connected(self._detail(tokens.display_name or tokens.login))
+            await self._process(ws, keepalive)
+        finally:
+            with contextlib.suppress(Exception):
+                await ws.close()
+
+    async def _read_welcome(self, ws: ClientConnection) -> dict[str, Any]:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=15))
+        if msg.get("metadata", {}).get("message_type") != "session_welcome":
+            raise ConnectionError("Twitch didn't send a welcome message")
+        return msg  # type: ignore[no-any-return]
+
+    def _detail(self, name: str) -> str:
+        detail = f"Connected as {name}"
+        if self.missing:
+            detail += f". Not receiving: {', '.join(self.missing)}"
+        return detail
+
+    async def _subscribe(self, session_id: str, user_id: str) -> None:
+        self.missing = []
+        for sub_type, version, condition, label in subscriptions_for(user_id):
+            resp = await self.auth.helix(
+                "POST", "/eventsub/subscriptions",
+                json={"type": sub_type, "version": version, "condition": condition,
+                      "transport": {"method": "websocket", "session_id": session_id}},
+            )
+            if resp.status_code in (202, 409):  # 409: already exists on this session
+                continue
+            if resp.status_code == 401:
+                raise AuthError("Twitch rejected the sign-in. Connect Twitch again.")
+            self.log.warning("Couldn't subscribe to %s: %s %s", sub_type, resp.status_code, resp.text[:200])
+            if sub_type == "channel.chat.message":
+                raise AuthError("Twitch won't share your chat. Connect Twitch again to grant chat access.")
+            self.missing.append(label)
+
+    async def _check_live(self, user_id: str) -> None:
+        """Report the current live state. This also confirms a session resumed after a restart."""
+        try:
+            resp = await self.auth.helix("GET", "/streams", params={"user_id": user_id, "type": "live"})
+            resp.raise_for_status()
+            data = resp.json().get("data") or []
+        except httpx.HTTPError as exc:
+            self.log.warning("Couldn't check whether the channel is live: %s", exc)
+            return
+        if data:
+            stream = data[0]
+            await self.bus.publish(stream_state(True, stream.get("started_at"), f"twitch-online-{stream.get('id')}"))
+        elif self.is_live():
+            # Live as far as we know (e.g. resumed after a restart) but not any more.
+            await self.bus.publish(
+                stream_state(False, None, f"twitch-offline-check-{utcnow().timestamp()}", reason="not_live_on_connect")
+            )
+
+    async def _process(self, ws: ClientConnection, keepalive: float) -> None:
+        while True:
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=keepalive + KEEPALIVE_GRACE_SECONDS)
+            except TimeoutError:
+                raise ConnectionError("Twitch stopped sending keepalives") from None
+            except ConnectionClosed as exc:
+                raise ConnectionError(f"Twitch closed the connection ({exc.rcvd.code if exc.rcvd else 'no code'})") from None
+            msg = json.loads(raw)
+            meta, payload = msg.get("metadata", {}), msg.get("payload", {})
+            kind = meta.get("message_type")
+            if kind == "notification":
+                await self._notification(meta, payload)
+            elif kind == "session_reconnect":
+                ws = await self._reconnect(ws, payload["session"]["reconnect_url"])
+            elif kind == "revocation":
+                sub = payload.get("subscription", {})
+                self.log.warning("Twitch revoked %s: %s", sub.get("type"), sub.get("status"))
+                if sub.get("status") == "authorization_revoked":
+                    raise AuthError("Stream Hub's access was removed on Twitch. Connect Twitch again.")
+
+    async def _reconnect(self, old: ClientConnection, url: str) -> ClientConnection:
+        self.log.info("Twitch asked to reconnect; switching connections")
+        new = await connect(url, max_size=2**20)
+        try:
+            await self._read_welcome(new)
+        except BaseException:
+            await new.close()
+            raise
+        await old.close()
+        return new
+
+    async def _notification(self, meta: dict[str, Any], payload: dict[str, Any]) -> None:
+        message_id = meta.get("message_id", "")
+        if message_id in self._seen:
+            return  # Twitch may redeliver
+        self._seen[message_id] = None
+        if len(self._seen) > 2000:
+            self._seen.popitem(last=False)
+        sub_type = payload.get("subscription", {}).get("type", "")
+        try:
+            event = self.mapper.map(sub_type, payload.get("event") or {}, message_id, meta.get("message_timestamp"))
+        except Exception:
+            self.log.exception("Couldn't read a %s notification", sub_type)
+            return
+        if event is not None:
+            await self.bus.publish(event)

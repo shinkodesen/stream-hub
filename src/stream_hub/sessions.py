@@ -125,6 +125,10 @@ class SessionManager:
             return self.session_id
 
         if platform in self.live:
+            if platform in self.unconfirmed:
+                # Never confirmed after a restart: it went offline while we were
+                # down, so end it as of the previous run's last heartbeat.
+                event.ts = min(event.ts, self._saved_heartbeats.get(platform, event.ts))
             del self.live[platform]
             self.unconfirmed.discard(platform)
             await self.db.remove_live(platform.value)

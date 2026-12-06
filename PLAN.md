@@ -103,31 +103,36 @@ class HubEvent(BaseModel):
 
 **Authentication**
 - Twitch developer app with the redirect URI `http://localhost:3000/auth/twitch/callback`.
-- Authorization Code flow using the **broadcaster** account.
-- Tokens are stored in keyring and refreshed automatically in the background.
+- Authorization Code flow using the **broadcaster** account, with a single-use `state`.
+- Tokens are stored in keyring (`twitch_tokens`), validated hourly as Twitch requires, and refreshed on a 401. A rejected refresh disconnects with a message; Disconnect revokes the token.
 - Scopes (read only):
   - `user:read:chat`
   - `moderator:read:followers`
   - `channel:read:subscriptions`
   - `bits:read`
   - `channel:read:redemptions`
-  - `moderator:read:chatters`
+- Missing scopes are reported on the Accounts page and in the connector status.
+- HTTP goes through `httpx` and the socket through `websockets` directly, rather than a Twitch library, so every step is visible and testable.
 
 **EventSub WebSocket** (`wss://eventsub.wss.twitch.tv/ws`)
 - After the welcome message, create these subscriptions within 10 seconds:
-  - `channel.chat.message`, `channel.chat.notification`
+  - `channel.chat.message`
   - `channel.follow` (v2)
-  - `channel.subscribe`, `channel.subscription.message`, `channel.subscription.gift`
+  - `channel.subscribe` (gifted ones are skipped; the gift event names the gifter), `channel.subscription.message`, `channel.subscription.gift`
   - `channel.cheer`, `channel.raid` (`to_broadcaster_user_id` = you)
   - `channel.channel_points_custom_reward_redemption.add`
   - `stream.online`, `stream.offline`
-- Handle keepalive timeouts, `session_reconnect` (connect to the new URL before closing the old one) and revocations.
+- `channel.chat.notification` is **not** subscribed: subs, gifts and raids already arrive as their own events, and it would duplicate them.
+- Handle keepalive timeouts, `session_reconnect` (connect to the new URL before closing the old one), revocations and redelivered notifications.
+- On connect, `GET /helix/streams` reports the live state. This confirms a session resumed after a restart, or ends it as of the last heartbeat if the stream went offline while Stream Hub was down.
+- Rejected chat access needs a reconnect; any other rejected subscription is listed in the status ("Not receiving: cheers").
 
 **Extras**
-- Badges and emotes from Helix, plus optional 7TV, BTTV and FFZ emotes.
+- Twitch emotes come from the chat message fragments (image URLs on Twitch's CDN). Badges are their set IDs. 7TV, BTTV and FFZ emotes are optional, later.
 
 **Testing**
-- Twitch CLI mock EventSub server (`twitch event trigger ... --transport=websocket`).
+- Unit tests use a fake Twitch (httpx `MockTransport`) and a fake EventSub WebSocket server.
+- `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL` and `STREAM_HUB_TWITCH_EVENTSUB_URL` point the hub at the Twitch CLI mock server (`twitch event websocket start-server`, then `twitch event trigger ... --transport=websocket`). The mock uses port 8080 by default, like Streamer.bot, so give one of them another port.
 
 ---
 
@@ -161,12 +166,13 @@ class HubEvent(BaseModel):
 
 ## 7. Streamer.bot (all outgoing chat)
 
-- Connects to Streamer.bot's WebSocket server (default `ws://127.0.0.1:8080`, optional auth).
-- Calls `GetActions` at startup to find action IDs by name.
+- Connects to Streamer.bot's WebSocket server (default `ws://127.0.0.1:8080`, optional password: `Hello` carries a challenge and salt, answered with `Authenticate`).
+- Calls `GetActions` on connect to find action IDs by name, and again if the send action is missing when a reply is sent.
 
-**Sending chat** uses the `DoAction` request with the arguments `{ message, platform }`, targeting a Streamer.bot action named **`Hub: Send Chat`**:
-- `Twitch → Send Message to Channel` (`%message%`, bot account), if `%platform%` is `twitch` or `all`.
-- `YouTube → Send Message to Broadcast` (`%message%`, bot account), if `%platform%` is `youtube` or `all`.
+**Sending chat** runs the action named **`Hub: Send Chat`** with `DoAction`, once per target platform, with the arguments `{ message, platform }` (`platform` is `twitch` or `youtube`):
+- A Twitch send-message sub-action (`%message%`, bot account), when `%platform%` is `twitch`.
+- A YouTube send-message sub-action (`%message%`, bot account), when `%platform%` is `youtube`.
+- The reply box target "All live" means every live platform, or Twitch when you're not live anywhere. Messages are limited to 500 characters.
 
 **Other features**
 - Any Streamer.bot action can be run from the dashboard or Touch Portal.

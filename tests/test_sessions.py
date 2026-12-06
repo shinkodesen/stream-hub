@@ -139,3 +139,18 @@ async def _live_rows(path: Path) -> dict[str, dict[str, str]]:
         return await db.load_live_state()
     finally:
         await db.close()
+
+
+async def test_offline_while_unconfirmed_ends_at_last_heartbeat(db_path: Path):
+    async with Run(db_path) as run:
+        await run.state(Platform.TWITCH, True)
+        sid = run.sessions.session_id
+    heartbeat = (await _live_rows(db_path))["twitch"]["heartbeat_at"]
+
+    async with Run(db_path) as run:
+        await asyncio.sleep(0.01)
+        # The Twitch connector reconnects and finds the channel offline.
+        await run.state(Platform.TWITCH, False)
+        assert run.sessions.session_id is None
+        rows = await run.db.list_sessions()
+        assert rows[0]["id"] == sid and rows[0]["ended_at"] == heartbeat

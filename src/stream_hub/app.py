@@ -21,13 +21,13 @@ from .config import Bootstrap
 from .db import Database
 from .logging_setup import set_level
 from .maintenance import Maintenance
-from .models import HubEvent
+from .models import HubEvent, Platform
 from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
 from .sessions import SessionManager
 from .settings import SettingsService
 from .status import StatusRegistry
 from .transcripts import TranscriptFiles
-from .twitch import TwitchAuth
+from .twitch import TwitchAuth, TwitchConnector
 
 if TYPE_CHECKING:
     import uvicorn
@@ -62,6 +62,10 @@ class Hub:
             transport=http_transport, timeout=15.0, headers={"User-Agent": f"stream-hub/{__version__}"}
         )
         self.twitch_auth = TwitchAuth(self.secrets, self.settings, bootstrap, self.bus, self.http)
+        self.twitch = TwitchConnector(
+            self.bus, self.status, self.settings, self.twitch_auth,
+            is_live=lambda: Platform.TWITCH in self.sessions.live,
+        )
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -83,9 +87,11 @@ class Hub:
             self.lan_token = ensure_lan_token(self.secrets)
         await self.maintenance.start()
         await self.twitch_auth.start()
+        await self.twitch.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.twitch.stop()
         await self.twitch_auth.stop()
         await self.maintenance.stop()
         await self.sessions.stop()

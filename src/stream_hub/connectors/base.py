@@ -39,6 +39,7 @@ class Connector:
         self.status = status
         self._task: asyncio.Task[None] | None = None
         self._backoff = 1.0
+        self._restarting: asyncio.Task[None] | None = None
         self.log = logging.getLogger(f"stream_hub.connectors.{self.name}")
         if self.watches:
             bus.on_notice("settings.changed", self._on_settings_changed)
@@ -63,6 +64,9 @@ class Connector:
         self._task = asyncio.create_task(self._supervise(), name=f"connector-{self.name}")
 
     async def stop(self) -> None:
+        if self._restarting is not None and self._restarting is not asyncio.current_task():
+            self._restarting.cancel()
+            self._restarting = None
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -73,6 +77,12 @@ class Connector:
         await self.stop()
         self._backoff = 1.0
         await self.start()
+
+    def request_restart(self) -> None:
+        """Restart from a separate task. Safe to call from code the connector's own
+        task is running (awaiting restart() there would wait on itself)."""
+        if self._restarting is None or self._restarting.done():
+            self._restarting = asyncio.create_task(self.restart(), name=f"connector-{self.name}-restart")
 
     async def connected(self, detail: str | None = None) -> None:
         self._backoff = 1.0
@@ -106,4 +116,4 @@ class Connector:
     async def _on_settings_changed(self, data: dict[str, Any]) -> None:
         if data.get("section") in self.watches:
             self.log.info("Settings changed; restarting %s", self.name)
-            await self.restart()
+            self.request_restart()

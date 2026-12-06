@@ -14,6 +14,12 @@ BASE_URL = "http://127.0.0.1:3000"
 WS_HEADERS = {"host": "127.0.0.1:3000"}
 
 
+@pytest.fixture(autouse=True)
+def no_real_twitch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never reach the real EventSub server; nothing listens on port 9."""
+    monkeypatch.setenv("STREAM_HUB_TWITCH_EVENTSUB_URL", "ws://127.0.0.1:9")
+
+
 @pytest.fixture
 def bootstrap(tmp_path: Path) -> Bootstrap:
     return Bootstrap(path=tmp_path / "stream-hub.toml", data_dir=tmp_path / "data")

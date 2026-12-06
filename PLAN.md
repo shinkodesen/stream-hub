@@ -87,7 +87,7 @@ class HubEvent(BaseModel):
         "chat", "follow", "subscribe", "resub", "gift_subs", "cheer", "raid",
         "redemption", "member", "member_milestone", "gift_members",
         "superchat", "supersticker",
-        "transcript", "obs", "stream_state", "system",
+        "transcript", "obs", "stream_state", "system", "marker",
     ]
     user: User | None = None
     payload: dict                # kind-specific fields (amount, tier, months, viewers, text, ...)
@@ -296,6 +296,30 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
   - studio-mode transition
 - **Stats:** `GetStats` every 2 s. The dashboard warns on dropped frames, CPU and render lag.
 
+**As built (Phase 4, tested against a fake obs-websocket server, not yet against real OBS):**
+- `connectors/obs.py` speaks obs-websocket v5 directly over `websockets`: Hello (op 0) with an optional challenge and salt, Identify (op 1) subscribing to General, Scenes, Inputs, Transitions, Outputs, SceneItems, Ui and the high-volume `InputVolumeMeters`, then Request (op 6) and RequestResponse (op 7) with request ids and a 5 s timeout. A wrong password (close code 4009) shows as an error until the password is changed.
+- While OBS is closed it checks again quietly every *reconnect interval* seconds, with one log line and one status update.
+- **State in memory:** scenes in OBS's order with their sources, the current program and preview scene, studio mode, audio inputs and mute, and stream, recording and replay buffer state. Structural events (scenes, inputs or scene items added, removed or renamed) trigger a short debounced reload.
+- **Bus notices:** `obs` (whole state), `obs.stats` (stats and warnings) and `obs.meter` (mic level, at most 10 per second). The dashboard snapshot includes `obs`.
+- **No feed rows:** OBS changes don't become feed or system events. Scene switches and mute toggles would clutter the chat feed, and going live already shows from the platforms. Everything OBS appears in the dashboard's OBS card.
+- **Warnings:** dropped frames (network, from `GetStreamStatus`), render lag and encoding lag (from `GetStats`) as a percentage over a rolling window, OBS CPU use, the stream reconnecting, and low disk space while recording. Thresholds and the window are OBS settings and apply live.
+- **Commands:** `ObsCommands` (`obs_commands.py`) is shared by the REST API and the Touch Portal plugin. It checks names against the live state (case-insensitive), and start and stop are idempotent. Errors carry a status: 503 not connected, 404 unknown scene, source or input, 409 not possible now, 502 OBS refused.
+- **REST endpoints** (JSON bodies; every field optional unless noted):
+
+  | Endpoint | Body | Does |
+  |---|---|---|
+  | `GET /api/obs` | | State, stats, warnings and the address |
+  | `POST /api/obs/scene` | `scene` (required), `target`: `program` or `preview` | Switch scene |
+  | `POST /api/obs/source` | `source` (required), `scene` (default: current), `visible` (default: toggle) | Show, hide or toggle a source |
+  | `POST /api/obs/mute` | `input` (default: mic), `muted` (default: toggle) | Mute, unmute or toggle |
+  | `POST /api/obs/stream` | `action`: `start`, `stop` or `toggle` (default) | Stream control |
+  | `POST /api/obs/record` | `action`: `start`, `stop` or `toggle` (default) | Recording control |
+  | `POST /api/obs/replay/save` | | Save the replay buffer |
+  | `POST /api/obs/studio/transition` | `scene` (put in preview first) | Studio-mode transition |
+  | `POST /api/obs/reconnect` | | Connect now instead of waiting for the next check |
+
+- **Not covered yet:** sources inside groups aren't listed on the dashboard (they can still be toggled by exact name through the API), and starting or stopping the replay buffer or studio mode itself isn't offered.
+
 ---
 
 ## 11. Touch Portal
@@ -331,6 +355,20 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - platform went live or offline
 
 **Fallback:** REST endpoints such as `POST /api/obs/scene` for Touch Portal's HTTP action. One way only.
+
+**As built (Phase 5, tested against a fake Touch Portal server, not yet against real Touch Portal):**
+- **Docs followed:** the Touch Portal plugin API at https://www.touch-portal.com/api/ (live version 13 at the time): "Setup connection", "The Plugin File", "Structure", "Categories", "Actions", "States", "Events", "Settings", and the Listen, Create, Update and Trigger message pages.
+- **Connection** (`connectors/touchportal.py`, connector `touchportal`): TCP to `127.0.0.1:12136`, newline-delimited UTF-8 JSON. It sends `{"type":"pair","id":"stream_hub"}` and waits up to 5 s for `info`; no answer usually means the plugin isn't imported. While Touch Portal is closed it checks again quietly every *reconnect interval* seconds. Outgoing messages go through a bounded queue and one writer task with a 5 s write timeout, so a stuck Touch Portal can't block the event bus, and stopping only cancels tasks and closes the socket (bounded at 1 s). `STREAM_HUB_TOUCHPORTAL_ADDR` (`host:port`) overrides the address.
+- **Incoming:** `action` (and `down`, so a hold press works like a tap; `up` is ignored), `listChange` (picking a scene in the source action narrows that button's source list with a per-instance `choiceUpdate`), `settings`, `broadcast` (ignored), and `closePlugin`, which disconnects and stays off until Reconnect, a settings change or a restart, so Stream Hub doesn't fight a user who stopped the plugin.
+- **Outgoing:** `stateUpdate` (only when a value changes), `choiceUpdate` (scenes, sources, audio inputs, Streamer.bot actions), `triggerEvent` with local states, and `settingUpdate` (a read-only "Stream Hub status" plugin setting).
+- **No start command.** `entry.tp` has no `plugin_start_cmd`. Stream Hub is a long-running app started on its own (and later with Windows), and it connects to Touch Portal by itself. If Touch Portal launched it, closing Touch Portal would stop the dashboard, chat feed and transcript, and Touch Portal would start a second copy next to the one already running. Touch Portal only sends `closePlugin` to plugins it started, so in practice the hub sees the socket close and goes back to waiting.
+- **Plugin file:** `touchportal/entry.py` holds every id and builds `entry.tp` (`api: 10`, because events carry local states; actions use the API 7 `lines` format) and `StreamHub.tpp`: a zip with one `StreamHub/` folder holding `entry.tp` and an icon. Download it from Settings, Touch Portal, or `GET /api/touchportal/plugin.tpp` (`GET /api/touchportal/entry.tp` shows the JSON). It holds no secrets.
+- **Actions** (category "Stream Hub"): switch scene; show, hide or toggle a source (in the current scene or a picked one); mute, unmute or toggle the mic or another audio input; start, stop or toggle the stream and the recording; save the replay buffer; send chat as the bot (text, and all live platforms, Twitch or YouTube); run a Streamer.bot action (dropdown from `GetActions`, with optional input passed as `%input%` and `%source%` = `touchportal`); mark a timestamp (optional label). OBS actions use `ObsCommands`, chat and Streamer.bot actions use `HubCommands` (`commands.py`), the same code as the REST API. A failed press sets the state *Last action error* to the reason (cleared by the next success).
+- **States:** last follower, last subscriber (or sub gifter), last raider and raid viewer count, all restored from the database on connect; follows, subs (new, resubs and gifted) and YouTube members this stream (from the database for the open session, back to 0 when it ends); Twitch live and YouTube live (`Live`/`Offline`); OBS current scene, mic muted (`Muted`/`Unmuted`/`Unknown`), OBS streaming and recording (`On`/`Off`); each connector's state and a health summary (`OK`, or for example `OBS: disconnected`). Each group can be turned off in settings.
+- **Events** (fired with `triggerEvent`; local states in brackets): Raid received at or above *raid viewers* (raider, viewers, platform); Gift bomb of subs or memberships at or above *gift bomb* (gifter, count, platform); Super Chat at or above *amount*, in its own currency (sender, amount, display amount, currency, message); Platform went live and Platform went offline (platform). Live and offline fire only on real changes, not when a platform re-confirms after a restart.
+- **Timestamps:** marks are stored as `marker` events (`platform: hub`, payload `{label, source}`) in the existing `events` table, so no migration was needed. They show in the feed and the session's timeline data.
+- **REST additions** for Touch Portal's HTTP action (same access rules as everything else: open on this PC, LAN only with LAN access on and the token): `POST /api/streamerbot/action` (`action` name or `id`, optional `args`), `POST /api/markers` (optional `label`), plus `GET /api/touchportal`, `POST /api/touchportal/reconnect` and the downloads above. Chat already had `POST /api/chat/send`.
+- **Not verified yet:** everything against a real Touch Portal, in particular importing the `.tpp`, whether events with an empty `valueChoices` list show up as intended, local states, `parentCategory`, and per-instance list updates.
 
 ---
 
@@ -415,17 +453,19 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - send-chat action (dropdown) and setup steps
 - default reply target
 
-**4. OBS**
-- host, port, password, Test connection
+**4. OBS** (built in Phase 4)
+- enable, host, port, password, Try now
 - reconnect interval
-- stats warning thresholds
+- microphone source (defaults to OBS's first Mic/Aux device), with the list of OBS audio sources
+- confirm before the dashboard starts or stops the stream or recording
+- stats interval, and warning thresholds for dropped frames, render lag, encoding lag and CPU, plus the warning window
 
-**5. Touch Portal**
-- enable
-- host and port
-- **Download .tpp**
-- which states to publish
-- gift bomb and Super Chat event thresholds
+**5. Touch Portal** (built in Phase 5)
+- enable, host and port, reconnect interval, Reconnect
+- **Download .tpp** and install steps
+- which states to publish (last events, session counts, live, OBS, health)
+- raid, gift bomb and Super Chat event thresholds
+- the REST endpoints for Touch Portal's HTTP action
 
 **6. Transcription**
 - **Enable transcription** (master switch; turning it off stops the worker and frees VRAM)
@@ -529,7 +569,7 @@ stream-hub/
   web/                          # React + Vite
     src/pages/  Dashboard  Timeline  Settings  Wizard
     src/components/  FeedRow  EventCard  VoiceRow  ReplyBox  ObsPanel ...
-  touchportal/  entry.tp
+  (entry.tp and StreamHub.tpp are generated by src/stream_hub/touchportal/entry.py)
   tests/
 ```
 
@@ -542,8 +582,8 @@ stream-hub/
 | **1. Foundation** | uv project, FastAPI, event bus, SQLite, sessions, settings framework + keyring, Server and Data settings, first-run wizard shell, dashboard shell, fake-event button | The dashboard shows fake events live, and settings save and reload |
 | **2. Twitch + Streamer.bot** | Twitch OAuth, EventSub chat and events, Accounts, Platforms, Streamer.bot and Chat feed settings, feed rendering, reply box through Streamer.bot | Live Twitch chat and events appear in the feed, and replies post as the bot |
 | **3. Transcription** | GPU worker, capture-anchored timestamps, transcript storage, voice rows in feed, timeline page, exports, optional mic recording | The voice transcript lines up with chat and events and exports cleanly |
-| **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear |
-| **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
+| **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear. **Built; tested against a fake obs-websocket server, awaiting a check against real OBS.** |
+| **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update. **Built; tested against a fake Touch Portal server, awaiting a check against real Touch Portal.** |
 | **6. YouTube** ✅ built, not yet checked on a real channel | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
 | **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |
 

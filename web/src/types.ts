@@ -137,6 +137,22 @@ export interface StreamerbotInfo {
   actions: { id: string; name: string; group: string; enabled: boolean }[]
 }
 
+export interface TouchPortalInfo {
+  connected: boolean
+  /** Touch Portal sent closePlugin; stays off until Reconnect. */
+  paused: boolean
+  address: string
+  plugin_id: string
+  plugin_version: number
+  api_version: number
+  touchportal_version: string | null
+  touchportal_api: number | null
+  installed_plugin_version: number | null
+  states: Record<string, string>
+  status: ConnectorStatus | null
+  download: string
+}
+
 export interface Snapshot {
   version: string
   feed: HubEvent[]
@@ -149,6 +165,7 @@ export interface Snapshot {
   /** A phrase is being transcribed right now. */
   transcribing?: boolean
   youtube?: YouTubeInfo
+  obs?: ObsState
 }
 
 export type FieldType = 'bool' | 'int' | 'number' | 'str' | 'enum' | 'json'
@@ -234,4 +251,80 @@ export interface SessionRow {
   chat_count: number
   event_count: number
   transcript_count: number
+}
+
+export interface ObsSceneItem {
+  id: number
+  name: string
+  enabled: boolean
+  kind: string | null
+  group: boolean
+}
+
+export interface ObsOutput {
+  active: boolean
+  /** on, off, starting, stopping, reconnecting, paused */
+  state: string
+  reconnecting?: boolean
+  paused?: boolean
+  available?: boolean
+}
+
+export interface ObsStats {
+  cpu: number
+  memory_mb: number
+  fps: number
+  render_ms: number
+  disk_mb: number | null
+  render_lag_pct: number | null
+  encoding_lag_pct: number | null
+  dropped_pct: number | null
+  dropped_frames: number | null
+  stream_timecode: string | null
+  record_timecode: string | null
+}
+
+export interface ObsState {
+  connected: boolean
+  obs_version: string | null
+  ws_version: string | null
+  studio_mode: boolean
+  current_scene: string | null
+  preview_scene: string | null
+  scenes: { name: string; items: ObsSceneItem[] }[]
+  inputs: { name: string; kind: string | null; muted: boolean }[]
+  mic: { name: string; found: boolean; muted: boolean | null } | null
+  stream: ObsOutput
+  record: ObsOutput
+  replay: ObsOutput
+  last_replay: { path: string | null; ts: string } | null
+  prefs: { confirm_stream_controls: boolean }
+  stats: ObsStats | null
+  warnings: { key: string; text: string }[]
+}
+
+export interface ObsMeter {
+  input: string
+  /** 0..1 bar position (-60 dBFS to 0) */
+  level: number
+  db: number | null
+}
+
+export const EMPTY_OBS: ObsState = {
+  connected: false,
+  obs_version: null,
+  ws_version: null,
+  studio_mode: false,
+  current_scene: null,
+  preview_scene: null,
+  scenes: [],
+  inputs: [],
+  mic: null,
+  stream: { active: false, state: 'off' },
+  record: { active: false, state: 'off' },
+  replay: { active: false, state: 'off', available: false },
+  last_replay: null,
+  prefs: { confirm_stream_controls: true },
+  stats: null,
+  warnings: [],
 }

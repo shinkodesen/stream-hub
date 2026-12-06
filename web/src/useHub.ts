@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_CHAT_PREFS } from './types'
-import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ReplyTarget, Snapshot, YouTubeInfo, YouTubeQuota } from './types'
+import { DEFAULT_CHAT_PREFS, EMPTY_OBS } from './types'
+import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ObsMeter, ObsState, ReplyTarget, Snapshot, YouTubeInfo, YouTubeQuota } from './types'
 
 export interface HubState {
   connected: boolean
@@ -17,6 +17,7 @@ export interface HubState {
   transcribingSince: string | null
   transcribing: boolean
   youtube: YouTubeInfo | null
+  obs: ObsState
 }
 
 const initial: HubState = {
@@ -33,6 +34,7 @@ const initial: HubState = {
   transcribing: false,
   transcribingSince: null,
   youtube: null,
+  obs: EMPTY_OBS,
 }
 
 type Message =
@@ -43,6 +45,8 @@ type Message =
   | { type: 'transcription'; data: { processing: boolean; since: string | null } }
   | { type: 'youtube.info'; data: YouTubeInfo }
   | { type: 'youtube.quota'; data: YouTubeQuota }
+  | { type: 'obs'; data: Omit<ObsState, 'stats' | 'warnings'> }
+  | { type: 'obs.stats'; data: Pick<ObsState, 'stats' | 'warnings'> }
   | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
 
 /** Insert keeping time order. Voice segments can arrive after newer chat. */
@@ -71,6 +75,7 @@ function reduce(state: HubState, msg: Message): HubState {
         transcribing: Boolean(msg.data.transcribing),
         transcribingSince: null,
         youtube: msg.data.youtube ?? null,
+        obs: msg.data.obs ?? EMPTY_OBS,
       }
     case 'youtube.info':
       return { ...state, youtube: msg.data }
@@ -84,6 +89,10 @@ function reduce(state: HubState, msg: Message): HubState {
       return { ...state, live: msg.data }
     case 'transcription':
       return { ...state, transcribing: msg.data.processing, transcribingSince: msg.data.processing ? msg.data.since : null }
+    case 'obs':
+      return { ...state, obs: { ...state.obs, ...msg.data } }
+    case 'obs.stats':
+      return { ...state, obs: { ...state.obs, ...msg.data } }
     case 'settings.changed':
       return {
         ...state,
@@ -100,6 +109,33 @@ function reduce(state: HubState, msg: Message): HubState {
     default:
       return state
   }
+}
+
+// The mic meter bypasses HubState so it doesn't re-render the whole dashboard.
+const meterListeners = new Set<(m: ObsMeter | null) => void>()
+let lastMeter: ObsMeter | null = null
+
+function emitMeter(m: ObsMeter | null) {
+  lastMeter = m
+  meterListeners.forEach((fn) => fn(m))
+}
+
+export function useObsMeter(): ObsMeter | null {
+  const [meter, setMeter] = useState<ObsMeter | null>(lastMeter)
+  useEffect(() => {
+    let stale: ReturnType<typeof setTimeout> | undefined
+    const onMeter = (m: ObsMeter | null) => {
+      setMeter(m)
+      clearTimeout(stale)
+      stale = setTimeout(() => setMeter(null), 1000) // OBS went quiet or away
+    }
+    meterListeners.add(onMeter)
+    return () => {
+      clearTimeout(stale)
+      meterListeners.delete(onMeter)
+    }
+  }, [])
+  return meter
 }
 
 export function useHub(): HubState {
@@ -119,7 +155,11 @@ export function useHub(): HubState {
         setState((s) => ({ ...s, connected: true }))
       }
       ws.onmessage = (m) => {
-        const msg = JSON.parse(m.data as string) as Message
+        const msg = JSON.parse(m.data as string) as Message | { type: 'obs.meter'; data: ObsMeter }
+        if (msg.type === 'obs.meter') {
+          emitMeter(msg.data) // 10 times a second: only the meter re-renders
+          return
+        }
         setState((s) => reduce(s, msg))
       }
       ws.onclose = () => {

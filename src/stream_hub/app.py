@@ -17,12 +17,16 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
 from .bus import EventBus
+from .connectors.obs import ObsConnector
 from .connectors.streamerbot import StreamerbotConnector
+from .connectors.touchportal import TouchPortalConnector
+from .commands import HubCommands
 from .config import Bootstrap
 from .db import Database
 from .logging_setup import set_level
 from .maintenance import Maintenance
 from .models import HubEvent, Platform
+from .obs_commands import ObsCommands
 from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, regenerate_lan_token
 from .sessions import SessionManager
 from .settings import SettingsService
@@ -76,6 +80,10 @@ class Hub:
         )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
         self.transcription = TranscriptionConnector(self.bus, self.status, self.settings)
+        self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
+        self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
+        self.commands = HubCommands(self)  # chat, Streamer.bot actions and markers, also shared
+        self.touchportal = TouchPortalConnector(self)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -90,6 +98,7 @@ class Hub:
         self.bus.add_processor(self.sessions.process)
         self.bus.on_event(self._store_event)
         self.bus.on_event(self.transcripts.handle)
+        self.bus.on_event(self.touchportal.handle_event)  # after _store_event, so it can count stored events
         self.bus.on_notice("settings.changed", self._on_settings_changed)
 
         self.lan_active = self.settings.server.lan_dashboard
@@ -101,9 +110,13 @@ class Hub:
         await self.youtube.start()
         await self.streamerbot.start()
         await self.transcription.start()
+        await self.obs.start()
+        await self.touchportal.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.touchportal.stop()
+        await self.obs.stop()
         await self.transcription.stop()
         await self.streamerbot.stop()
         await self.youtube.stop()
@@ -150,6 +163,7 @@ class Hub:
             "reply_default": self.settings.streamerbot.default_reply_target,
             "transcribing": self.transcription.processing,
             "youtube": await self.youtube.info(),
+            "obs": self.obs.snapshot(),
         }
 
 
@@ -218,9 +232,11 @@ def create_app(
 
     from .api.auth import router as auth_router
     from .api.chat import router as chat_router
+    from .api.obs import router as obs_router
     from .api.routes import router as api_router
     from .api.timeline import router as timeline_router
     from .api.transcription import router as transcription_router
+    from .api.touchportal import router as touchportal_router
     from .api.ws import router as ws_router
 
     app.include_router(api_router)
@@ -228,6 +244,8 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(transcription_router)
     app.include_router(timeline_router)
+    app.include_router(obs_router)
+    app.include_router(touchportal_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

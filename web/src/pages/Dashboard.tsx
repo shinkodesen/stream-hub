@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { FeedRow, TranscribingRow } from '../components/FeedRow'
+import { ObsCard } from '../components/ObsCard'
 import { StatusList } from '../components/StatusList'
 import { type FeedRules, feedRules, formatTime, isBot, isPinnable, isShown } from '../format'
 import type { HubEvent, ReplyTarget } from '../types'
@@ -319,6 +320,7 @@ export function Dashboard({ hub }: { hub: HubState }) {
       <Feed hub={hub} />
       <aside className="side">
         <LiveCard hub={hub} />
+        <ObsCard obs={hub.obs} status={hub.status.obs} />
         <RecentEvents feed={hub.feed} rules={feedRules(hub.chatPrefs)} />
         <section className="card">
           <h2>Connections</h2>

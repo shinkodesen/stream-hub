@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** Phases 2, 3 and 6 are built: Twitch and YouTube chat and events in the feed, replies through Streamer.bot, and your voice transcribed on your GPU with a searchable session timeline. They're tested against fakes only (fake Twitch, Google and YouTube servers, fake audio and a fake speech engine) and haven't been checked live yet: that needs your own Twitch and Google apps, the Streamer.bot action, and a real microphone and GPU (below). See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phases 2 to 6 are built: Twitch and YouTube chat and events in the feed, replies through Streamer.bot, your voice transcribed on your GPU with a searchable session timeline, an OBS card on the dashboard, and a Touch Portal plugin for your tablet deck. They're tested against fakes only (fake Twitch, Google, YouTube, Streamer.bot, OBS and Touch Portal servers, fake audio and a fake speech engine) and haven't been checked live yet: that needs your own Twitch and Google apps, the Streamer.bot action, OBS, Touch Portal, and a real microphone and GPU (below). See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -58,6 +58,8 @@ YouTube gives each Google Cloud project 10,000 quota units a day, reset at midni
 
 Stream Hub follows every active broadcast on your channel. It treats one as vertical, and tags its chat "YouTube (vertical)", when the broadcast title or the stream key's name in YouTube Studio contains a keyword from Settings, Platforms (`vertical` or `shorts` by default). The simplest setup is naming the stream key Aitum Vertical uses "Vertical".
 - A **Streamer.bot action** named `Hub: Send Chat` (setup steps are under Settings, Streamer.bot)
+- **OBS WebSocket server** turned on with a password (OBS: Tools, WebSocket Server Settings). Save the password under Settings, OBS.
+- Optional: the **Stream Hub plugin for Touch Portal**. Download `StreamHub.tpp` from Settings, Touch Portal, import it in Touch Portal (Settings, Import plug-in), then turn on Connect to Touch Portal. The plugin has no program of its own: Stream Hub connects to Touch Portal by itself whenever both are running.
 
 ## Getting started
 
@@ -102,15 +104,17 @@ cd web; npm run dev
 
 `npm run dev` serves the UI with hot reload on http://localhost:5173 and proxies the API to a hub running on port 3000.
 
-Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock), `STREAM_HUB_STREAMERBOT_URL`, `STREAM_HUB_GOOGLE_AUTH_URL`, `STREAM_HUB_GOOGLE_TOKEN_URL` and `STREAM_HUB_YOUTUBE_API_URL`.
+Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_URL`, `STREAM_HUB_TWITCH_API_URL`, `STREAM_HUB_TWITCH_EVENTSUB_URL` (for example the Twitch CLI mock), `STREAM_HUB_STREAMERBOT_URL`, `STREAM_HUB_GOOGLE_AUTH_URL`, `STREAM_HUB_GOOGLE_TOKEN_URL`, `STREAM_HUB_YOUTUBE_API_URL`, `STREAM_HUB_OBS_URL` and `STREAM_HUB_TOUCHPORTAL_ADDR` (`host:port`).
+
+OBS controls are also available over REST for Touch Portal's HTTP action, for example `POST /api/obs/scene` with `{"scene": "Game"}` or `POST /api/obs/mute` with no body to toggle the mic. Chat, Streamer.bot actions and timestamps work the same way: `POST /api/chat/send` with `{"message": "brb"}`, `POST /api/streamerbot/action` with `{"action": "Shoutout"}`, and `POST /api/markers` with `{"label": "Big play"}`. The full list is in [PLAN.md](PLAN.md#10-obs-obs-websocket-v5), [PLAN.md §11](PLAN.md#11-touch-portal) and at `/api/docs`.
 
 ## Roadmap
 
 1. ~~Foundation: server, event bus, database, settings, dashboard shell~~ ✅
 2. ~~Twitch + Streamer.bot: sign-in, chat and events, replies as your bot~~ ✅ (awaiting a live check)
 3. ~~Transcription and session timeline~~ ✅ (awaiting a check with a real mic and GPU)
-4. OBS
-5. Touch Portal
+4. ~~OBS: scenes, sources, mic mute and meter, stream and recording, stats warnings~~ ✅ (awaiting a check against real OBS)
+5. ~~Touch Portal: plugin with actions, states and events~~ ✅ (awaiting a check against real Touch Portal)
 6. ~~YouTube: sign-in, broadcasts (including vertical), chat, memberships, Super Chats, quota~~ ✅ (awaiting a live check)
 7. Polish
 

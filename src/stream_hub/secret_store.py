@@ -21,6 +21,7 @@ KNOWN_SECRETS: dict[str, str] = {
     "twitch_client_secret": "Twitch client secret",
     "streamerbot_password": "Streamer.bot password",
     "youtube_client_secret": "Google client secret",
+    "obs_password": "OBS WebSocket password",
 }
 
 # Stored by the app itself, never settable or readable through the API.

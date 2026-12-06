@@ -17,6 +17,7 @@ Payload conventions by kind (all optional unless noted):
 - supersticker:     {amount, currency, display, sticker}
 - transcript:       {text*, end_ts, words, avg_logprob, no_speech_prob, hidden}
 - stream_state:     {live*}
+- marker:           {label, source}       (a timestamp you marked, e.g. from Touch Portal)
 - system:           {connector, state, detail}
 """
 
@@ -72,6 +73,7 @@ class EventKind(StrEnum):
     OBS = "obs"
     STREAM_STATE = "stream_state"
     SYSTEM = "system"
+    MARKER = "marker"
 
 
 # Stream events that are stored in the `events` table.
@@ -90,6 +92,7 @@ STORED_EVENT_KINDS: frozenset[EventKind] = frozenset(
         EventKind.SUPERCHAT,
         EventKind.SUPERSTICKER,
         EventKind.STREAM_STATE,
+        EventKind.MARKER,
     }
 )
 

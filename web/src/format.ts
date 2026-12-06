@@ -51,6 +51,7 @@ export const EVENT_ICONS: Record<string, string> = {
   superchat: '💰',
   supersticker: '💰',
   stream_state: '📡',
+  marker: '📍',
 }
 
 export function describeEvent(e: HubEvent): string {
@@ -82,6 +83,8 @@ export function describeEvent(e: HubEvent): string {
       return `Super Sticker ${p.display ?? ''}${p.sticker ? `: ${p.sticker}` : ''}`
     case 'stream_state':
       return `${PLATFORM_LABELS[e.platform] ?? e.platform} went ${p.live ? 'live' : 'offline'}`
+    case 'marker':
+      return p.label ? `Marker: ${p.label}` : 'Marker'
     default:
       return e.kind
   }

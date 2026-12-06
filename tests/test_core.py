@@ -1,0 +1,132 @@
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from stream_hub.bus import EventBus
+from stream_hub.config import Bootstrap, load_bootstrap, save_bootstrap
+from stream_hub.db import Database
+from stream_hub.models import EventKind, HubEvent, Platform, User, iso, utcnow
+from stream_hub.sessions import SessionManager
+
+
+def user(name: str, platform: Platform = Platform.TWITCH) -> User:
+    return User(id=name, login=name, display_name=name, platform=platform)
+
+
+@pytest.fixture
+async def db():
+    database = Database(":memory:")
+    await database.open()
+    yield database
+    await database.close()
+
+
+def test_iso_is_utc_millis():
+    ts = utcnow()
+    s = iso(ts)
+    assert s.endswith("Z") and len(s) == len("2026-12-05T19:02:11.123Z")
+
+
+def test_bootstrap_roundtrip(tmp_path: Path):
+    path = tmp_path / "stream-hub.toml"
+    b = load_bootstrap(path)  # creates defaults
+    assert path.exists() and b.port == 3000
+    b.port = 3100
+    b.data_dir = tmp_path / r"data\with\backslashes"
+    save_bootstrap(b)
+    again = load_bootstrap(path)
+    assert again.port == 3100 and again.data_dir == b.data_dir
+
+
+async def test_bus_dedupes_and_broadcasts():
+    bus = EventBus()
+    seen: list[str] = []
+
+    async def handler(e: HubEvent) -> None:
+        seen.append(e.id)
+
+    bus.on_event(handler)
+    event = HubEvent(platform=Platform.TWITCH, kind=EventKind.FOLLOW, user=user("a"))
+    with bus.subscribe() as q:
+        assert await bus.publish(event) is True
+        assert await bus.publish(event) is False
+        msg = q.get_nowait()
+        assert msg["type"] == "event" and msg["data"]["id"] == event.id
+        assert q.empty()
+    assert seen == [event.id]
+
+
+async def test_feed_merges_tables_in_time_order(db: Database):
+    t0 = utcnow()
+    events = [
+        HubEvent(ts=t0, platform=Platform.TWITCH, kind=EventKind.CHAT, user=user("a"), payload={"text": "hi"}),
+        HubEvent(ts=t0 + timedelta(seconds=3), platform=Platform.TWITCH, kind=EventKind.FOLLOW, user=user("b")),
+        # Transcript captured before the follow but stored after it.
+        HubEvent(ts=t0 + timedelta(seconds=1), platform=Platform.HUB, kind=EventKind.TRANSCRIPT,
+                 payload={"text": "hello chat"}),
+        HubEvent(ts=t0 + timedelta(seconds=4), platform=Platform.HUB, kind=EventKind.SYSTEM, payload={}),
+    ]
+    stored = [await db.store_event(e) for e in events]
+    assert stored == [True, True, True, False]  # system notices are not persisted
+    assert await db.store_event(events[0]) is False  # duplicate id
+
+    feed = await db.feed()
+    assert [f["kind"] for f in feed] == ["chat", "transcript", "follow"]
+    assert feed[0]["payload"]["text"] == "hi" and feed[0]["user"]["login"] == "a"
+
+
+async def test_sessions_follow_platform_live_state(db: Database):
+    bus = EventBus()
+    sessions = SessionManager(db, bus)
+    await sessions.start()
+    bus.add_processor(sessions.process)
+    bus.on_event(db.store_event)
+
+    def state(platform: Platform, live: bool) -> HubEvent:
+        return HubEvent(platform=platform, kind=EventKind.STREAM_STATE, payload={"live": live})
+
+    chat = HubEvent(platform=Platform.TWITCH, kind=EventKind.CHAT, user=user("a"), payload={"text": "x"})
+    await bus.publish(chat)
+    assert chat.session_id is None
+
+    await bus.publish(state(Platform.TWITCH, True))
+    sid = sessions.session_id
+    assert sid is not None
+    await bus.publish(state(Platform.YOUTUBE, True))
+    assert sessions.session_id == sid
+
+    await bus.publish(state(Platform.TWITCH, False))
+    assert sessions.session_id == sid  # YouTube still live
+
+    offline = state(Platform.YOUTUBE, False)
+    await bus.publish(offline)
+    assert sessions.session_id is None and offline.session_id == sid
+
+    rows = await db.list_sessions()
+    assert rows[0]["id"] == sid
+    assert rows[0]["ended_at"] is not None
+    assert rows[0]["twitch_started_at"] and rows[0]["youtube_started_at"]
+
+
+async def test_close_open_sessions_on_restart(db: Database):
+    sid = await db.create_session(iso(utcnow()))
+    assert await db.close_open_sessions() == 1
+    rows = await db.list_sessions()
+    assert rows[0]["id"] == sid and rows[0]["ended_at"] is not None
+
+
+async def test_purge_before(db: Database):
+    old = HubEvent(ts=utcnow() - timedelta(days=40), platform=Platform.TWITCH, kind=EventKind.CHAT,
+                   user=user("a"), payload={"text": "old"})
+    new = HubEvent(platform=Platform.TWITCH, kind=EventKind.CHAT, user=user("a"), payload={"text": "new"})
+    await db.store_event(old)
+    await db.store_event(new)
+    counts = await db.purge_before(iso(utcnow() - timedelta(days=30)))
+    assert counts["chat_messages"] == 1
+    assert [f["payload"]["text"] for f in await db.feed()] == ["new"]
+
+
+def test_bootstrap_paths():
+    b = Bootstrap(data_dir=Path("X:/data"))
+    assert b.db_path.name == "stream-hub.db" and b.log_dir.name == "logs"

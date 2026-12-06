@@ -4,6 +4,7 @@ from .models import (
     AccountsSettings,
     ChatSettings,
     DataSettings,
+    ObsSettings,
     PlatformsSettings,
     ServerSettings,
     StreamerbotSettings,
@@ -15,6 +16,7 @@ from .service import SettingsError, SettingsService
 __all__ = [
     "AccountsSettings",
     "ChatSettings",
+    "ObsSettings",
     "PlatformsSettings",
     "StreamerbotSettings",
     "SECTIONS",

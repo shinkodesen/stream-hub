@@ -15,6 +15,7 @@ from .models import (
     SECTIONS_BY_ID,
     AccountsSettings,
     ChatSettings,
+    ObsSettings,
     PlatformsSettings,
     StreamerbotSettings,
     DataSettings,
@@ -99,6 +100,10 @@ class SettingsService:
     @property
     def streamerbot(self) -> StreamerbotSettings:
         return self._typed("streamerbot", StreamerbotSettings)
+
+    @property
+    def obs(self) -> ObsSettings:
+        return self._typed("obs", ObsSettings)
 
     @property
     def chat(self) -> ChatSettings:

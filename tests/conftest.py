@@ -20,6 +20,8 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STREAM_HUB_TWITCH_EVENTSUB_URL", "ws://127.0.0.1:9")
     # Nor a Streamer.bot running on this PC.
     monkeypatch.setenv("STREAM_HUB_STREAMERBOT_URL", "ws://127.0.0.1:9")
+    # Nor a real OBS.
+    monkeypatch.setenv("STREAM_HUB_OBS_URL", "ws://127.0.0.1:9")
 
 
 @pytest.fixture

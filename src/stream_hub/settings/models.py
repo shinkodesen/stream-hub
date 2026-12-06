@@ -167,6 +167,93 @@ class StreamerbotSettings(SectionModel):
         return value if value.startswith("/") else f"/{value}"
 
 
+class ObsSettings(SectionModel):
+    enabled: bool = Field(
+        True,
+        title="Connect to OBS",
+        json_schema_extra=_meta("reconnect"),
+    )
+    host: str = Field("127.0.0.1", title="Host", json_schema_extra=_meta("reconnect"))
+    port: int = Field(
+        4455,
+        ge=1,
+        le=65535,
+        title="Port",
+        description="OBS: Tools, WebSocket Server Settings. The default is 4455.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    reconnect_seconds: int = Field(
+        5,
+        ge=2,
+        le=60,
+        title="Check for OBS every (seconds)",
+        description="While OBS isn't running, Stream Hub quietly tries again this often.",
+        json_schema_extra=_meta(),
+    )
+    mic_input: str = Field(
+        "",
+        title="Microphone source",
+        description=(
+            "The OBS audio source for your mic, used by the dashboard mute button and meter. "
+            "Leave empty to use OBS's first Mic/Aux device."
+        ),
+        json_schema_extra=_meta(),
+    )
+    confirm_stream_controls: bool = Field(
+        True,
+        title="Confirm stream and recording buttons",
+        description="Ask before the dashboard starts or stops your stream or recording.",
+        json_schema_extra=_meta(),
+    )
+    stats_interval_seconds: int = Field(
+        2,
+        ge=1,
+        le=30,
+        title="Stats check interval (seconds)",
+        json_schema_extra=_meta(),
+    )
+    warn_dropped_percent: float = Field(
+        1.0,
+        ge=0,
+        le=100,
+        title="Warn on dropped frames above (%)",
+        description="Frames lost on the way to the streaming service, usually a network problem. 0 turns this warning off.",
+        json_schema_extra=_meta(),
+    )
+    warn_render_lag_percent: float = Field(
+        1.0,
+        ge=0,
+        le=100,
+        title="Warn on render lag above (%)",
+        description="Frames OBS couldn't draw in time, usually a GPU problem. 0 turns this warning off.",
+        json_schema_extra=_meta(),
+    )
+    warn_encoding_lag_percent: float = Field(
+        1.0,
+        ge=0,
+        le=100,
+        title="Warn on encoding lag above (%)",
+        description="Frames skipped because the encoder fell behind. 0 turns this warning off.",
+        json_schema_extra=_meta(),
+    )
+    warn_cpu_percent: int = Field(
+        85,
+        ge=0,
+        le=100,
+        title="Warn on OBS CPU use above (%)",
+        description="0 turns this warning off.",
+        json_schema_extra=_meta(),
+    )
+    warn_window_seconds: int = Field(
+        30,
+        ge=4,
+        le=300,
+        title="Warning window (seconds)",
+        description="Frame warnings look at this many recent seconds, so one hiccup doesn't linger.",
+        json_schema_extra=_meta(),
+    )
+
+
 class ChatSettings(SectionModel):
     bot_messages: Literal["show", "dim", "hide"] = Field(
         "dim",
@@ -282,7 +369,7 @@ SECTIONS: list[SectionSpec] = [
         description="Outgoing chat through your bot account.",
     ),
     SectionSpec("chat", "Chat feed", 2, ChatSettings, description="Bot messages and which events show in the feed."),
-    SectionSpec("obs", "OBS", 4, description="obs-websocket connection and stats warnings."),
+    SectionSpec("obs", "OBS", 4, ObsSettings, description="obs-websocket connection, mic source and stats warnings."),
     SectionSpec("touchportal", "Touch Portal", 5, description="Plugin, states and events."),
     SectionSpec(
         "transcription",

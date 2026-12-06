@@ -46,6 +46,9 @@ class Maintenance:
             try:
                 await self.run_once()
             except Exception:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise  # an error during cancellation must not swallow it
                 log.exception("Maintenance run failed")
             await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 

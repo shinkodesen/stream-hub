@@ -133,13 +133,46 @@ def test_bootstrap_paths():
     assert b.db_path.name == "stream-hub.db" and b.log_dir.name == "logs"
 
 
+async def test_backup_is_a_readable_copy(tmp_path):
+    import sqlite3
+
+    database = Database(tmp_path / "hub.db")
+    await database.open()
+    await database.put_setting("server", {"port": 3001})
+    await database.backup_to(tmp_path / "backups" / "copy.db")
+    with sqlite3.connect(tmp_path / "backups" / "copy.db") as copy:
+        assert copy.execute("SELECT json FROM settings WHERE section = 'server'").fetchone()[0] == '{"port": 3001}'
+    assert sorted(p.name for p in (tmp_path / "backups").iterdir()) == ["copy.db"]
+    await database.close()
+
+
 async def test_cancelled_backup_finishes_first(tmp_path):
     database = Database(tmp_path / "hub.db")
     await database.open()
     task = asyncio.create_task(database.backup_to(tmp_path / "backup.db"))
-    await asyncio.sleep(0)  # let the backup start
+    await asyncio.sleep(0.01)  # let the copy start on the database thread
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     assert (tmp_path / "backup.db").stat().st_size > 0
+    assert not (tmp_path / "backup.db.partial").exists()
+    await database.put_setting("data", {"backup_keep": 3})  # the connection still works
+    await database.close()
+
+
+async def test_maintenance_stops_during_backup(tmp_path):
+    from stream_hub.bus import EventBus
+    from stream_hub.maintenance import Maintenance
+    from stream_hub.settings import SettingsService
+
+    bootstrap = Bootstrap(path=tmp_path / "stream-hub.toml", data_dir=tmp_path / "data")
+    database = Database(tmp_path / "hub.db")
+    await database.open()
+    settings = SettingsService(database, EventBus(), bootstrap)
+    await settings.load()
+    maintenance = Maintenance(database, settings, bootstrap)
+    await maintenance.start()  # the first weekly backup starts right away
+    await asyncio.sleep(0.01)
+    async with asyncio.timeout(5):
+        await maintenance.stop()
     await database.close()

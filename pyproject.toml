@@ -10,6 +10,8 @@ dependencies = [
     "pydantic>=2.9",
     "aiosqlite>=0.20",
     "keyring>=25",
+    "httpx>=0.27",
+    "websockets>=13",
 ]
 
 [project.scripts]

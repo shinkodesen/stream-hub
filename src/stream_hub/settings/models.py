@@ -109,6 +109,111 @@ class DataSettings(SectionModel):
     )
 
 
+class AccountsSettings(SectionModel):
+    twitch_client_id: str = Field(
+        "",
+        title="Twitch client ID",
+        description="From your app at dev.twitch.tv/console/apps. The client secret is stored separately below.",
+        json_schema_extra=_meta("reconnect"),
+    )
+
+
+class PlatformsSettings(SectionModel):
+    twitch_enabled: bool = Field(
+        True,
+        title="Twitch",
+        description="Read chat and events from your Twitch channel.",
+        json_schema_extra=_meta("reconnect"),
+    )
+
+
+class StreamerbotSettings(SectionModel):
+    enabled: bool = Field(
+        True,
+        title="Connect to Streamer.bot",
+        json_schema_extra=_meta("reconnect"),
+    )
+    host: str = Field("127.0.0.1", title="Host", json_schema_extra=_meta("reconnect"))
+    port: int = Field(
+        8080,
+        ge=1,
+        le=65535,
+        title="Port",
+        description="Streamer.bot: Servers/Clients, WebSocket Server. The default is 8080.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    endpoint: str = Field(
+        "/",
+        title="Endpoint",
+        description="Only change this if you changed it in Streamer.bot.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    send_action: str = Field(
+        "Hub: Send Chat",
+        title="Send-chat action",
+        description="The Streamer.bot action that posts your replies as the bot account.",
+        json_schema_extra=_meta(),
+    )
+    default_reply_target: Literal["live", "twitch", "youtube"] = Field(
+        "live",
+        title="Default reply target",
+        json_schema_extra=_meta(labels={"live": "All live platforms", "twitch": "Twitch", "youtube": "YouTube"}),
+    )
+
+    @field_validator("endpoint")
+    @classmethod
+    def _leading_slash(cls, value: str) -> str:
+        value = value.strip() or "/"
+        return value if value.startswith("/") else f"/{value}"
+
+
+class ChatSettings(SectionModel):
+    bot_messages: Literal["show", "dim", "hide"] = Field(
+        "dim",
+        title="Bot messages",
+        json_schema_extra=_meta(labels={"show": "Show", "dim": "Show dimmed", "hide": "Hide"}),
+    )
+    bot_names: str = Field(
+        "",
+        title="Bot account names",
+        description="Comma-separated. Messages from these accounts are treated as bot messages, such as your Streamer.bot bot account.",
+        json_schema_extra=_meta(),
+    )
+    ignored_users: str = Field(
+        "",
+        title="Ignored users",
+        description="Comma-separated. Their messages are saved but hidden from the feed.",
+        json_schema_extra=_meta(),
+    )
+    show_follows: bool = Field(True, title="Show follows", json_schema_extra=_meta())
+    show_subs: bool = Field(True, title="Show subs and resubs", json_schema_extra=_meta())
+    show_gift_subs: bool = Field(True, title="Show gift subs", json_schema_extra=_meta())
+    show_cheers: bool = Field(True, title="Show cheers", json_schema_extra=_meta())
+    show_raids: bool = Field(True, title="Show raids", json_schema_extra=_meta())
+    show_redemptions: bool = Field(True, title="Show channel point redemptions", json_schema_extra=_meta())
+    min_cheer_bits: int = Field(
+        0, ge=0, le=1_000_000, title="Hide cheers under (bits)",
+        description="0 shows every cheer.", json_schema_extra=_meta(),
+    )
+    min_raid_viewers: int = Field(
+        0, ge=0, le=1_000_000, title="Hide raids under (viewers)",
+        description="0 shows every raid.", json_schema_extra=_meta(),
+    )
+    pin_raids: bool = Field(
+        True, title="Pin raids", description="Keep raids at the top of the feed for 30 seconds.",
+        json_schema_extra=_meta(),
+    )
+    pin_gift_subs_at: int = Field(
+        5, ge=0, le=1000, title="Pin gift subs from",
+        description="Pin gift bombs of at least this many subs for 30 seconds. 0 never pins.",
+        json_schema_extra=_meta(),
+    )
+    feed_history: int = Field(
+        500, ge=50, le=5000, title="Feed history",
+        description="How many recent items the dashboard keeps.", json_schema_extra=_meta(),
+    )
+
+
 class TranscriptionSettings(SectionModel):
     # Microphone, model and GPU settings arrive with the transcription worker in Phase 6.
     save_text_files: bool = Field(
@@ -167,10 +272,16 @@ class SectionSpec:
 
 
 SECTIONS: list[SectionSpec] = [
-    SectionSpec("accounts", "Accounts and OAuth", 2, description="Connect Twitch and YouTube."),
-    SectionSpec("platforms", "Platforms", 2, description="Twitch and YouTube options, event source."),
-    SectionSpec("streamerbot", "Streamer.bot", 2, description="Outgoing chat through your bot account."),
-    SectionSpec("chat", "Chat feed", 2, description="Bot messages, event display, notifications."),
+    SectionSpec(
+        "accounts", "Accounts and OAuth", 2, AccountsSettings,
+        description="Connect Twitch. YouTube arrives in Phase 5.",
+    ),
+    SectionSpec("platforms", "Platforms", 2, PlatformsSettings, description="Which platforms to read from."),
+    SectionSpec(
+        "streamerbot", "Streamer.bot", 2, StreamerbotSettings,
+        description="Outgoing chat through your bot account.",
+    ),
+    SectionSpec("chat", "Chat feed", 2, ChatSettings, description="Bot messages and which events show in the feed."),
     SectionSpec("obs", "OBS", 3, description="obs-websocket connection and stats warnings."),
     SectionSpec("touchportal", "Touch Portal", 4, description="Plugin, states and events."),
     SectionSpec(

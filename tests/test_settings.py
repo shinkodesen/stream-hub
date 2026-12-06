@@ -14,8 +14,8 @@ def test_lists_sections_with_phases(client: TestClient):
     assert "wizard" not in ids  # hidden
     server = next(s for s in body["sections"] if s["id"] == "server")
     assert server["available"] and server["values"]["port"] == 3000
-    accounts = next(s for s in body["sections"] if s["id"] == "accounts")
-    assert accounts["available"] is False and accounts["phase"] == 2
+    obs = next(s for s in body["sections"] if s["id"] == "obs")
+    assert obs["available"] is False and obs["phase"] == 3
 
 
 def test_field_descriptors(client: TestClient):

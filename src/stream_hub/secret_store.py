@@ -18,7 +18,12 @@ SERVICE_NAME = "stream-hub"
 # (Twitch/YouTube tokens and client secrets, OBS and Streamer.bot passwords).
 KNOWN_SECRETS: dict[str, str] = {
     "lan_token": "LAN access token",
+    "twitch_client_secret": "Twitch client secret",
+    "streamerbot_password": "Streamer.bot password",
 }
+
+# Stored by the app itself, never settable or readable through the API.
+INTERNAL_SECRETS = ("twitch_tokens",)
 
 
 class SecretStore(Protocol):

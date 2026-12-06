@@ -210,6 +210,7 @@ def create_app(
     from .api.auth import router as auth_router
     from .api.chat import router as chat_router
     from .api.routes import router as api_router
+    from .api.timeline import router as timeline_router
     from .api.transcription import router as transcription_router
     from .api.ws import router as ws_router
 
@@ -217,6 +218,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(transcription_router)
+    app.include_router(timeline_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

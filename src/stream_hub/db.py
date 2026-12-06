@@ -110,6 +110,20 @@ ORDER BY ts DESC
 LIMIT :limit
 """
 
+TIMELINE_QUERY = """
+SELECT * FROM (
+    SELECT id, ts, platform, 'chat' AS kind, user_json, payload_json
+      FROM chat_messages WHERE session_id = :session_id
+    UNION ALL
+    SELECT id, ts, platform, kind, user_json, payload_json
+      FROM events WHERE session_id = :session_id
+    UNION ALL
+    SELECT id, start_ts AS ts, 'hub' AS platform, 'transcript' AS kind, NULL AS user_json, payload_json
+      FROM transcript_segments WHERE session_id = :session_id
+)
+ORDER BY ts, id
+"""
+
 _SESSION_START_COLUMNS = {
     Platform.TWITCH: "twitch_started_at",
     Platform.YOUTUBE: "youtube_started_at",
@@ -225,6 +239,23 @@ class Database:
         ]
         items.reverse()
         return items
+
+    async def timeline(self, session_id: int) -> list[dict[str, Any]]:
+        """Everything in a session (chat, events, all voice), oldest first."""
+        async with self.conn.execute(TIMELINE_QUERY, {"session_id": session_id}) as cur:
+            rows = await cur.fetchall()
+        return [
+            {
+                "id": r["id"],
+                "session_id": session_id,
+                "ts": r["ts"],
+                "platform": r["platform"],
+                "kind": r["kind"],
+                "user": json.loads(r["user_json"]) if r["user_json"] else None,
+                "payload": json.loads(r["payload_json"]),
+            }
+            for r in rows
+        ]
 
     # ----- sessions ---------------------------------------------------------
 

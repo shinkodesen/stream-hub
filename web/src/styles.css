@@ -204,3 +204,12 @@ a { color: var(--accent); }
 .connect-twitch { background: #9146ff; border-color: #9146ff; color: #fff; font-weight: 600; }
 .feed-card .jump { bottom: 72px; }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
+
+/* YouTube */
+.connect-youtube { background: #ff0033; border-color: #ff0033; color: #fff; font-weight: 600; }
+.quota { display: grid; gap: 6px; margin: 8px 0; }
+.quota-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.quota-bar { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.quota-bar > span { display: block; height: 100%; background: var(--youtube); }
+.quota-bar.quota-warn > span { background: var(--warn); }
+.quota-bar.quota-exhausted > span { background: var(--error); }

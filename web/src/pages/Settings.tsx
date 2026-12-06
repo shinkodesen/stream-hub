@@ -3,6 +3,7 @@ import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { FieldInput } from '../components/FieldInput'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { YouTubePanel, YouTubeQuotaPanel } from '../components/YouTubePanel'
 import { formatBytes, formatDateTime } from '../format'
 import type { ApplyMode, ConnectorStatus, SectionDesc, SectionDetail, SettingValue } from '../types'
 
@@ -357,7 +358,10 @@ export function Settings({
             <h2>{section.title}</h2>
             <p className="muted">{section.description}</p>
             {section.id === 'accounts' ? (
-              <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
+              <>
+                <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
+                <YouTubePanel key={`yt-${formKey}`} status={statuses.youtube} />
+              </>
             ) : section.available ? (
               <>
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
@@ -369,6 +373,7 @@ export function Settings({
                   </>
                 )}
                 {section.id === 'data' && <DataPanel />}
+                {section.id === 'platforms' && <YouTubeQuotaPanel key={`ytq-${formKey}`} />}
                 {section.id === 'transcription' && <TranscriptPanel key={`tr-${formKey}`} />}
               </>
             ) : (

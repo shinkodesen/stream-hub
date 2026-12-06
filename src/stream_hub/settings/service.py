@@ -17,6 +17,7 @@ from .models import (
     SectionModel,
     SectionSpec,
     ServerSettings,
+    TranscriptionSettings,
     WizardState,
     describe_fields,
 )
@@ -82,6 +83,10 @@ class SettingsService:
     @property
     def data(self) -> DataSettings:
         return self._typed("data", DataSettings)
+
+    @property
+    def transcription(self) -> TranscriptionSettings:
+        return self._typed("transcription", TranscriptionSettings)
 
     @property
     def wizard(self) -> WizardState:

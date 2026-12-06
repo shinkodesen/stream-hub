@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,7 @@ from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, reg
 from .sessions import SessionManager
 from .settings import SettingsService
 from .status import StatusRegistry
+from .transcripts import TranscriptFiles
 
 if TYPE_CHECKING:
     import uvicorn
@@ -45,8 +47,11 @@ class Hub:
         self.db = Database(db_path if db_path is not None else bootstrap.db_path)
         self.settings = SettingsService(self.db, self.bus, bootstrap)
         self.status = StatusRegistry(self.bus)
-        self.sessions = SessionManager(self.db, self.bus)
+        self.sessions = SessionManager(
+            self.db, self.bus, resume_window=lambda: timedelta(minutes=self.settings.server.session_resume_minutes)
+        )
         self.maintenance = Maintenance(self.db, self.settings, bootstrap)
+        self.transcripts = TranscriptFiles(self.db, self.settings, bootstrap)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -60,6 +65,7 @@ class Hub:
 
         self.bus.add_processor(self.sessions.process)
         self.bus.on_event(self._store_event)
+        self.bus.on_event(self.transcripts.handle)
         self.bus.on_notice("settings.changed", self._on_settings_changed)
 
         self.lan_active = self.settings.server.lan_dashboard
@@ -70,6 +76,7 @@ class Hub:
 
     async def stop(self) -> None:
         await self.maintenance.stop()
+        await self.sessions.stop()
         await self.db.close()
 
     async def _store_event(self, event: HubEvent) -> None:

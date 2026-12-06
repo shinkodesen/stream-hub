@@ -32,6 +32,8 @@ export interface ConnectorStatus {
 
 export interface LiveState {
   platforms: Record<string, boolean>
+  /** Platforms restored after a restart that haven't confirmed they're still live. */
+  unconfirmed: string[]
   session_id: number | null
   session_started_at: string | null
 }

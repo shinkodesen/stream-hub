@@ -7,11 +7,12 @@ A locally hosted streaming companion app that runs on your streaming PC. It comb
 ## Features (planned)
 
 - **Unified chat feed:** Twitch and YouTube chat in one view, with follows, subs, gift subs, cheers, raids, redemptions, memberships and Super Chats shown inline. Only you see it; nothing appears on stream.
-- **Voice transcript:** live transcription of your mic on your NVIDIA GPU (faster-whisper), saved with exact timestamps and shown alongside chat and events. A session timeline lets you search and export (JSON, Markdown, CSV).
+- **Voice transcript:** live transcription of your mic on your NVIDIA GPU (faster-whisper), saved with exact timestamps and shown alongside chat and events. Each session's transcript is also saved as a text file. A session timeline lets you search and export (JSON, Markdown, CSV).
 - **Outgoing chat through Streamer.bot:** replies are sent as your bot account through a Streamer.bot action.
 - **OBS control:** scenes, sources, mute, stream and record, replay buffer, and stats warnings through obs-websocket v5.
 - **Touch Portal plugin:** actions, live states and events for your tablet deck.
 - **Simulcast-aware:** detects whether Twitch and YouTube are each live, so it works with Aitum multistreaming or single-platform streams.
+- **Restart-safe sessions:** if Stream Hub restarts mid-stream, it picks the same session back up once the platforms confirm they're still live.
 - **Settings page:** OAuth connect buttons, connection tests, a transcription on/off switch, and every other option, so you don't edit config files by hand.
 
 ## Architecture at a glance
@@ -60,7 +61,7 @@ uv run stream-hub
 
 The dashboard opens at http://localhost:3000. On first run the setup wizard walks you through connecting each service. Use the **Fake events** panel on the dashboard to try the feed without going live.
 
-- **Data** (database, logs, backups) is stored in `%LOCALAPPDATA%\StreamHub` by default.
+- **Data** (database, logs, backups, transcript text files) is stored in `%LOCALAPPDATA%\StreamHub` by default.
 - **Bootstrap config** (`stream-hub.toml`) is created in the folder you run from. It holds only the bind address, port and data folder; everything else is on the settings page.
 - **Secrets** go in Windows Credential Manager under `stream-hub`.
 - `uv run stream-hub --no-browser` starts without opening the browser.

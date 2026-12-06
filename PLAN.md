@@ -187,6 +187,13 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - A session starts when the first platform goes live and ends when the last one goes offline.
 - Each session stores `twitch_started_at` and `youtube_started_at`, for VOD offsets.
 
+**Restarts mid-stream**
+- Live state is saved in the database (`live_state`) with a heartbeat every minute.
+- If Stream Hub comes back within the **session resume window** (Server setting, default 15 minutes), the open session continues. Its platforms show as "live (checking…)" until they confirm.
+- Connectors confirm by reporting live again when they connect (Twitch `GET /streams`, YouTube broadcast watcher).
+- A platform that doesn't confirm within the window goes offline as of its last heartbeat. Its heartbeat isn't refreshed while unconfirmed, so a second restart can't extend it.
+- If the app was down longer than the window, the old session is closed at the later of its last activity and last heartbeat.
+
 **Where live state is used**
 - Dashboard live badges.
 - The reply box defaults to the platforms that are live.
@@ -222,6 +229,12 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - CUDA libraries come from pip (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`).
 - A GPU check runs at startup. If it fails, the worker falls back to CPU `small.en` with a warning.
 - NVENC uses a dedicated encoder chip, so it doesn't compete with Whisper. GPU-heavy games may call for a smaller model.
+
+**Transcript text files**
+- Each session's transcript is also written to a text file as segments arrive, named by local start time, for example `2026-12-06_1900_session-3.txt`.
+- One line per segment, like `[19:02:08] what you said`, under a header line. Low-confidence segments are skipped.
+- Voice outside a session goes to a daily file (`2026-12-06_no-session.txt`), if enabled.
+- Default folder: `transcripts` inside the data folder. A session's file can be rewritten from the database from the Timeline page.
 
 **Optional mic recording**
 - Saves your mic audio per session as Opus or FLAC.
@@ -381,6 +394,7 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - **Enable transcription** (master switch; turning it off stops the worker and frees VRAM)
 - auto-start: always, only while live, or manual
 - show voice in live feed (on/off)
+- **Transcript text files** (available now): on/off, folder, timestamps on/off, save voice outside a stream to a daily file
 - microphone device with a live level meter and refresh
 - model (with VRAM estimate and Download button)
 - device and compute type, plus a GPU check (name, CUDA status, free VRAM)
@@ -416,6 +430,7 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 **9. Server and access**
 - bind address and port (restart required)
 - **LAN dashboard access** (off by default): LAN URL, QR code access token, Regenerate token
+- session resume window after a restart (minutes)
 - start with Windows, open dashboard on start
 - log level, open logs folder, log viewer
 
@@ -437,6 +452,7 @@ events(id, session_id, ts, platform, kind, user_id, user_name, payload_json)
 transcript_segments(id, session_id, start_ts, end_ts, text, words_json, avg_logprob, no_speech_prob, hidden)
 settings(section PRIMARY KEY, json, updated_at)
 quota_usage(date, platform, units)
+live_state(platform PRIMARY KEY, since, heartbeat_at)
 ```
 
 - All times are stored in UTC with millisecond precision. Indexes on `(session_id, ts)`.

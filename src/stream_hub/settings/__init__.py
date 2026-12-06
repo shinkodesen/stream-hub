@@ -1,4 +1,11 @@
-from .models import SECTIONS, SECTIONS_BY_ID, DataSettings, ServerSettings, WizardState
+from .models import (
+    SECTIONS,
+    SECTIONS_BY_ID,
+    DataSettings,
+    ServerSettings,
+    TranscriptionSettings,
+    WizardState,
+)
 from .service import SettingsError, SettingsService
 
 __all__ = [
@@ -8,5 +15,6 @@ __all__ = [
     "ServerSettings",
     "SettingsError",
     "SettingsService",
+    "TranscriptionSettings",
     "WizardState",
 ]

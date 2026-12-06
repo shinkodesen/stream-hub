@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
 from .bus import EventBus
+from .connectors.obs import ObsConnector
 from .connectors.streamerbot import StreamerbotConnector
 from .config import Bootstrap
 from .db import Database
@@ -68,6 +69,7 @@ class Hub:
             is_live=lambda: Platform.TWITCH in self.sessions.live,
         )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
+        self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -91,9 +93,11 @@ class Hub:
         await self.twitch_auth.start()
         await self.twitch.start()
         await self.streamerbot.start()
+        await self.obs.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.obs.stop()
         await self.streamerbot.stop()
         await self.twitch.stop()
         await self.twitch_auth.stop()
@@ -136,6 +140,7 @@ class Hub:
             "wizard_completed": self.settings.wizard.completed,
             "chat_prefs": self.settings.chat.model_dump(),
             "reply_default": self.settings.streamerbot.default_reply_target,
+            "obs": self.obs.snapshot(),
         }
 
 
@@ -204,12 +209,14 @@ def create_app(
 
     from .api.auth import router as auth_router
     from .api.chat import router as chat_router
+    from .api.obs import router as obs_router
     from .api.routes import router as api_router
     from .api.ws import router as ws_router
 
     app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(obs_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

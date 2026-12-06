@@ -81,8 +81,10 @@ async def test_unconfirmed_platforms_go_offline_at_last_heartbeat(db_path: Path)
 
     async with Run(db_path, window=timedelta(seconds=0.2)) as run:
         assert run.sessions.session_id == sid
-        await asyncio.sleep(0.4)
-        assert run.sessions.session_id is None
+        # Wait for the window to expire; a fixed sleep was too short on slow CI runners.
+        async with asyncio.timeout(5):
+            while run.sessions.session_id is not None:
+                await asyncio.sleep(0.05)
         rows = await run.db.list_sessions()
         assert rows[0]["ended_at"] == heartbeat
         feed = await run.db.feed()

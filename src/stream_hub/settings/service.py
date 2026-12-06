@@ -22,6 +22,7 @@ from .models import (
     SectionModel,
     SectionSpec,
     ServerSettings,
+    TouchPortalSettings,
     TranscriptionSettings,
     WizardState,
     describe_fields,
@@ -104,6 +105,10 @@ class SettingsService:
     @property
     def obs(self) -> ObsSettings:
         return self._typed("obs", ObsSettings)
+
+    @property
+    def touchportal(self) -> TouchPortalSettings:
+        return self._typed("touchportal", TouchPortalSettings)
 
     @property
     def chat(self) -> ChatSettings:

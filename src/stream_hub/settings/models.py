@@ -254,6 +254,63 @@ class ObsSettings(SectionModel):
     )
 
 
+class TouchPortalSettings(SectionModel):
+    enabled: bool = Field(
+        False,
+        title="Connect to Touch Portal",
+        description="Stream Hub connects to Touch Portal on this PC as a plugin, so your deck can use its actions, states and events.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    host: str = Field(
+        "127.0.0.1",
+        title="Host",
+        description="Touch Portal's plugin port on this PC. Only change it if Touch Portal runs elsewhere.",
+        json_schema_extra=_meta("reconnect"),
+    )
+    port: int = Field(12136, ge=1, le=65535, title="Port", json_schema_extra=_meta("reconnect"))
+    reconnect_seconds: int = Field(
+        5,
+        ge=2,
+        le=60,
+        title="Check for Touch Portal every (seconds)",
+        description="While Touch Portal isn't running, Stream Hub quietly tries again this often.",
+        json_schema_extra=_meta(),
+    )
+    publish_last_events: bool = Field(
+        True, title="Publish last follower, subscriber and raider", json_schema_extra=_meta()
+    )
+    publish_session_counts: bool = Field(
+        True, title="Publish session follow, sub and member counts", json_schema_extra=_meta()
+    )
+    publish_live: bool = Field(True, title="Publish Twitch and YouTube live state", json_schema_extra=_meta())
+    publish_obs: bool = Field(True, title="Publish OBS scene and mic mute", json_schema_extra=_meta())
+    publish_health: bool = Field(True, title="Publish connector health", json_schema_extra=_meta())
+    raid_min_viewers: int = Field(
+        0,
+        ge=0,
+        le=1_000_000,
+        title="Raid event from (viewers)",
+        description="The Raid received event fires for raids with at least this many viewers. 0 fires for every raid.",
+        json_schema_extra=_meta(),
+    )
+    gift_bomb_min: int = Field(
+        5,
+        ge=1,
+        le=1000,
+        title="Gift bomb event from (subs)",
+        description="The Gift bomb event fires when someone gifts at least this many subs or memberships at once.",
+        json_schema_extra=_meta(),
+    )
+    superchat_min_amount: float = Field(
+        5.0,
+        ge=0,
+        le=1_000_000,
+        title="Super Chat event from (amount)",
+        description="In the Super Chat's own currency. 0 fires for every Super Chat.",
+        json_schema_extra=_meta(),
+    )
+
+
 class ChatSettings(SectionModel):
     bot_messages: Literal["show", "dim", "hide"] = Field(
         "dim",
@@ -370,7 +427,10 @@ SECTIONS: list[SectionSpec] = [
     ),
     SectionSpec("chat", "Chat feed", 2, ChatSettings, description="Bot messages and which events show in the feed."),
     SectionSpec("obs", "OBS", 4, ObsSettings, description="obs-websocket connection, mic source and stats warnings."),
-    SectionSpec("touchportal", "Touch Portal", 5, description="Plugin, states and events."),
+    SectionSpec(
+        "touchportal", "Touch Portal", 5, TouchPortalSettings,
+        description="The Touch Portal plugin: connection, published states and event thresholds.",
+    ),
     SectionSpec(
         "transcription",
         "Transcription",

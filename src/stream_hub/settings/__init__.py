@@ -8,6 +8,7 @@ from .models import (
     PlatformsSettings,
     ServerSettings,
     StreamerbotSettings,
+    TouchPortalSettings,
     TranscriptionSettings,
     WizardState,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "ServerSettings",
     "SettingsError",
     "SettingsService",
+    "TouchPortalSettings",
     "TranscriptionSettings",
     "WizardState",
 ]

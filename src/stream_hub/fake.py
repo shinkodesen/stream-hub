@@ -1,0 +1,122 @@
+"""Fake events for testing the dashboard without a live stream."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+from datetime import timedelta
+from uuid import uuid4
+
+from .models import EventKind, HubEvent, Platform, User, utcnow
+
+NAMES = [
+    "viewer123", "pixelpaws", "newviewer", "generousfan", "lurker42", "longtimer",
+    "fan99", "friendlystreamer", "nightowl", "cozygamer", "speedrunsam", "mossyrock",
+]
+CHAT_LINES = [
+    "you got this", "shield build is way better tbh", "lets gooo", "first time here, hi!",
+    "that dodge was clean", "what game is this?", "LUL", "gg", "how long have you been streaming?",
+    "the music is a vibe", "one more try", "chat is so wholesome today",
+]
+VOICE_LINES = [
+    "Alright chat, third attempt on this boss.",
+    "Oh, welcome in, thanks for the follow.",
+    "Wait, what? Ten gifted subs? That's insane, thank you so much.",
+    "Raiders! Welcome in, we are mid boss fight so you're right on time.",
+    "Let me check the settings real quick.",
+    "Okay, I think I've got the pattern down now.",
+]
+REWARDS = [("Hydrate", 100), ("Pick the next song", 500), ("Say something nice", 250)]
+BOT = User(id="bot", login="streambot", display_name="StreamBot", platform=Platform.TWITCH, is_bot=True)
+
+
+def _user(platform: Platform = Platform.TWITCH, name: str | None = None) -> User:
+    name = name or random.choice(NAMES)
+    color = random.choice(["#9b8cff", "#ff8f6b", "#5fd3a5", "#f2c14e", "#7fb8ff"])
+    badges = random.sample(["subscriber", "vip", "moderator", "member"], k=random.randint(0, 1))
+    return User(id=name, login=name.lower(), display_name=name, platform=platform, badges=badges, color=color)
+
+
+def _platform() -> Platform:
+    return random.choice([Platform.TWITCH, Platform.TWITCH, Platform.YOUTUBE])
+
+
+def chat(platform: Platform | None = None) -> HubEvent:
+    p = platform or _platform()
+    return HubEvent(platform=p, kind=EventKind.CHAT, user=_user(p), payload={"text": random.choice(CHAT_LINES)})
+
+
+def bot_chat() -> HubEvent:
+    return HubEvent(
+        platform=Platform.TWITCH, kind=EventKind.CHAT, user=BOT,
+        payload={"text": "Welcome! Type !discord to join the community."},
+    )
+
+
+def transcript() -> HubEvent:
+    start = utcnow() - timedelta(seconds=3)
+    text = random.choice(VOICE_LINES)
+    return HubEvent(
+        ts=start, platform=Platform.HUB, kind=EventKind.TRANSCRIPT,
+        payload={
+            "text": text,
+            "end_ts": (start + timedelta(seconds=2.5)).isoformat(),
+            "avg_logprob": -0.2,
+            "no_speech_prob": 0.01,
+        },
+    )
+
+
+def _simple(kind: EventKind, payload: Callable[[], dict[str, object]], platform: Platform = Platform.TWITCH) -> Callable[[], HubEvent]:
+    return lambda: HubEvent(platform=platform, kind=kind, user=_user(platform), payload=payload())
+
+
+def gift_subs() -> HubEvent:
+    count = random.choice([1, 5, 10, 20])
+    recipients = random.sample(NAMES, k=min(count, len(NAMES)))
+    return HubEvent(
+        platform=Platform.TWITCH, kind=EventKind.GIFT_SUBS, user=_user(name="generousfan"),
+        payload={"count": count, "tier": "1000", "recipients": recipients},
+    )
+
+
+def stream_state(platform: Platform, live: bool) -> Callable[[], HubEvent]:
+    return lambda: HubEvent(
+        id=f"state-{uuid4().hex}", platform=platform, kind=EventKind.STREAM_STATE, payload={"live": live}
+    )
+
+
+def superchat() -> HubEvent:
+    amount = random.choice([2, 5, 10, 20, 50])
+    return HubEvent(
+        platform=Platform.YOUTUBE, kind=EventKind.SUPERCHAT, user=_user(Platform.YOUTUBE),
+        payload={"amount": amount, "currency": "USD", "display": f"${amount:.2f}",
+                 "message": "great stream, first time catching you live"},
+    )
+
+
+FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
+    "chat": ("Chat message", chat),
+    "bot_chat": ("Bot message", bot_chat),
+    "transcript": ("Voice segment", transcript),
+    "follow": ("Follow", _simple(EventKind.FOLLOW, dict)),
+    "subscribe": ("Subscribe", _simple(EventKind.SUBSCRIBE, lambda: {"tier": "1000", "gifted": False})),
+    "resub": ("Resub", _simple(EventKind.RESUB, lambda: {"tier": "1000", "months": random.randint(2, 40),
+                                                       "message": "still here!"})),
+    "gift_subs": ("Gift subs", gift_subs),
+    "cheer": ("Cheer", _simple(EventKind.CHEER, lambda: {"bits": random.choice([100, 500, 1000]),
+                                                       "message": "Cheer100 nice"})),
+    "raid": ("Raid", _simple(EventKind.RAID, lambda: {"viewers": random.randint(5, 200)})),
+    "redemption": ("Redemption", _simple(EventKind.REDEMPTION, lambda: dict(
+        zip(("reward", "cost"), random.choice(REWARDS), strict=True)))),
+    "member": ("YouTube member", _simple(EventKind.MEMBER, lambda: {"level": "Member"}, Platform.YOUTUBE)),
+    "superchat": ("Super Chat", superchat),
+    "twitch_live": ("Twitch goes live", stream_state(Platform.TWITCH, True)),
+    "twitch_offline": ("Twitch goes offline", stream_state(Platform.TWITCH, False)),
+    "youtube_live": ("YouTube goes live", stream_state(Platform.YOUTUBE, True)),
+    "youtube_offline": ("YouTube goes offline", stream_state(Platform.YOUTUBE, False)),
+}
+
+
+def make_fake(kind: str) -> HubEvent:
+    return FAKE_KINDS[kind][1]()

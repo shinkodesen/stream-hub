@@ -168,15 +168,10 @@ def create_app(
         return HTMLResponse(LAN_DENIED_PAGE, status_code=401)
 
     from .api.routes import router as api_router
+    from .api.ws import router as ws_router
 
     app.include_router(api_router)
-
-    try:
-        from .api.ws import router as ws_router
-    except ImportError:  # WebSocket feed added in a later step
-        ws_router = None
-    if ws_router is not None:
-        app.include_router(ws_router)
+    app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

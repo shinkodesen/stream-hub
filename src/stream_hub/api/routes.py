@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from .. import __version__
 from ..access import is_loopback, lan_urls
+from ..fake import FAKE_KINDS, make_fake
 from ..logging_setup import tail
 from ..secret_store import KNOWN_SECRETS, secret_status
 from ..settings import SettingsError
@@ -221,3 +222,20 @@ async def open_logs(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
         os.startfile(folder)  # noqa: S606 - opens Explorer on the local machine
         return {"ok": True}
     return {"ok": False, "path": str(folder)}
+
+
+# ----- dev tools ---------------------------------------------------------------
+
+
+@router.get("/dev/fake-kinds")
+async def fake_kinds() -> list[dict[str, str]]:
+    return [{"kind": k, "label": label} for k, (label, _) in FAKE_KINDS.items()]
+
+
+@router.post("/dev/fake-event")
+async def fake_event(kind: str = Body(..., embed=True), hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    if kind not in FAKE_KINDS:
+        raise HTTPException(404, "Unknown fake event kind")
+    event = make_fake(kind)
+    await hub.bus.publish(event)
+    return event.model_dump(mode="json")

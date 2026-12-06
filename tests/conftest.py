@@ -10,6 +10,8 @@ from stream_hub.secret_store import MemorySecretStore
 
 LOCAL = ("127.0.0.1", 50000)
 BASE_URL = "http://127.0.0.1:3000"
+# Starlette's WebSocket test session always sends "host: testserver"; send a real one.
+WS_HEADERS = {"host": "127.0.0.1:3000"}
 
 
 @pytest.fixture

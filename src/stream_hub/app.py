@@ -93,6 +93,12 @@ class Hub:
         self.server: uvicorn.Server | None = None
 
     async def start(self) -> None:
+        if str(self.db.path) != ":memory:":
+            try:
+                self.maintenance.apply_pending_restore(Path(self.db.path))
+            except Exception as exc:  # noqa: BLE001 - never let a restore stop the app starting
+                log.exception("Restoring the database failed")
+                self.maintenance.restored = {"name": "", "ok": False, "detail": str(exc)}
         await self.db.open()
         await self.settings.load()
         set_level(self.settings.server.log_level)

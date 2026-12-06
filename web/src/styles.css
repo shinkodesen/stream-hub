@@ -255,3 +255,5 @@ a { color: var(--accent); }
 .obs-output-label { font-weight: 600; font-size: 13px; }
 .obs-sources ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
 .obs-stats { margin: 8px 0 0; }
+/* Phase 7 */
+.banner-inline { border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; flex-wrap: wrap; }

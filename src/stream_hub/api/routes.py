@@ -13,6 +13,7 @@ from .. import __version__
 from ..access import is_loopback, lan_urls
 from ..fake import FAKE_KINDS, make_fake
 from ..logging_setup import tail
+from ..maintenance import RestoreError
 from ..secret_store import KNOWN_SECRETS, secret_status
 from ..settings import SettingsError
 from ..startup import StartupError
@@ -240,6 +241,8 @@ async def data_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
         "data_dir": str(hub.bootstrap.data_dir),
         "backup_dir": str(hub.maintenance.backup_dir),
         "backups": hub.maintenance.list_backups(),
+        "pending_restore": hub.maintenance.pending_restore(),
+        "restored": hub.maintenance.restored,
     }
 
 
@@ -247,6 +250,32 @@ async def data_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
 async def backup_now(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     path = await hub.maintenance.backup_now()
     return {"name": path.name, "backups": hub.maintenance.list_backups()}
+
+
+@router.post("/data/backups/open", dependencies=[Depends(require_local)])
+async def open_backups(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    folder = hub.maintenance.backup_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(folder)  # noqa: S606 - opens Explorer on the local machine
+        return {"ok": True}
+    return {"ok": False, "path": str(folder)}
+
+
+@router.post("/data/restore", dependencies=[Depends(require_local)])
+async def restore_backup(name: str = Body(..., embed=True), hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    """Replace the database with a backup at the next start (Restart now applies it)."""
+    try:
+        pending = await hub.maintenance.request_restore(name)
+    except RestoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"pending_restore": pending}
+
+
+@router.delete("/data/restore", dependencies=[Depends(require_local)])
+async def cancel_restore(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    hub.maintenance.cancel_restore()
+    return {"pending_restore": None}
 
 
 @router.post("/data/purge")

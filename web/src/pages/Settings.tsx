@@ -284,20 +284,76 @@ interface DataInfo {
   db_size: number
   backup_dir: string
   backups: { name: string; size: number; created_at: string }[]
+  pending_restore: { name: string; requested_at: string } | null
+  restored: { name: string; ok: boolean; detail?: string; before?: string | null } | null
 }
 
 function DataPanel() {
   const [info, setInfo] = useState<DataInfo | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const load = () => api<DataInfo>('/api/data').then(setInfo)
   useEffect(() => {
     void load()
   }, [])
   if (!info) return null
 
+  const run = async (fn: () => Promise<void>) => {
+    setNotice(null)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await load()
+  }
+
+  const restore = (name: string, created: string) =>
+    run(async () => {
+      if (
+        !confirm(
+          `Restore the backup from ${formatDateTime(created)}?
+
+Everything saved since then (chat, events, ` +
+            'transcripts, sessions and settings) is replaced when Stream Hub restarts. The current database is ' +
+            'kept as before-restore.db in the backups folder.',
+        )
+      )
+        return
+      await api('/api/data/restore', { body: { name } })
+    })
+
+  const backups = showAll ? info.backups : info.backups.slice(0, 5)
+
   return (
     <div className="subpanel">
       <h3>Database</h3>
+      {info.restored && (
+        <p className={`${info.restored.ok ? 'notice' : 'error'} small`}>
+          {info.restored.ok
+            ? `Restored from ${info.restored.name} when Stream Hub started. The database from before is in the backups folder as ${info.restored.before ?? 'before-restore.db'}.`
+            : `The restore didn't happen: ${info.restored.detail ?? 'unknown problem'}. Nothing was changed.`}
+        </p>
+      )}
+      {info.pending_restore && (
+        <div className="banner banner-warn banner-inline" role="status">
+          <span>
+            {info.pending_restore.name} will be restored when Stream Hub restarts.
+          </span>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => void api('/api/restart', { method: 'POST' }).catch((e: Error) => setError(e.message))}
+          >
+            Restart now
+          </button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => void run(() => api('/api/data/restore', { method: 'DELETE' }).then(() => undefined))}>
+            Cancel
+          </button>
+        </div>
+      )}
       <dl className="kv">
         <dt>Location</dt>
         <dd><code>{info.db_path}</code></dd>
@@ -312,28 +368,70 @@ function DataPanel() {
         <button
           type="button"
           className="btn btn-small"
-          onClick={async () => {
-            const r = await api<{ name: string }>('/api/data/backup', { method: 'POST' })
-            setNotice(`Backed up to ${r.name}`)
-            await load()
-          }}
+          onClick={() =>
+            void run(async () => {
+              const r = await api<{ name: string }>('/api/data/backup', { method: 'POST' })
+              setNotice(`Backed up to ${r.name}`)
+            })
+          }
         >
           Back up now
+        </button>
+        <button type="button" className="btn btn-small" onClick={() => void run(() => api('/api/data/backups/open', { method: 'POST' }).then(() => undefined))}>
+          Open backups folder
         </button>
         <button
           type="button"
           className="btn btn-small"
-          onClick={async () => {
-            const r = await api<{ removed: Record<string, number> }>('/api/data/purge', { method: 'POST' })
-            const total = Object.values(r.removed).reduce((a, b) => a + b, 0)
-            setNotice(Object.keys(r.removed).length ? `Removed ${total} old rows` : 'Retention is off, so nothing was removed')
-            await load()
-          }}
+          onClick={() =>
+            void run(async () => {
+              const r = await api<{ removed: Record<string, number> }>('/api/data/purge', { method: 'POST' })
+              const total = Object.values(r.removed).reduce((a, b) => a + b, 0)
+              setNotice(Object.keys(r.removed).length ? `Removed ${total} old rows` : 'Retention is off, so nothing was removed')
+            })
+          }
         >
           Apply retention now
         </button>
       </div>
       {notice && <p className="notice small">{notice}</p>}
+      {error && <p className="error small">{error}</p>}
+      {info.backups.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 16 }}>Backups</h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Made</th>
+                <th className="num">Size</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {backups.map((b) => (
+                <tr key={b.name}>
+                  <td title={b.name}>{formatDateTime(b.created_at)}</td>
+                  <td className="num">{formatBytes(b.size)}</td>
+                  <td className="num">
+                    {info.pending_restore?.name === b.name ? (
+                      <span className="warn small">Restores on restart</span>
+                    ) : (
+                      <button type="button" className="btn btn-small" onClick={() => void restore(b.name, b.created_at)}>
+                        Restore
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {info.backups.length > 5 && (
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Show fewer' : `Show all ${info.backups.length}`}
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }

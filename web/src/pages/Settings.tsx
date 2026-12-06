@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../api'
+import { AccountsPanel } from '../components/AccountsPanel'
 import { FieldInput } from '../components/FieldInput'
+import { StreamerbotPanel } from '../components/StreamerbotPanel'
 import { formatBytes, formatDateTime } from '../format'
-import type { ApplyMode, SectionDesc, SectionDetail, SettingValue } from '../types'
+import type { ApplyMode, ConnectorStatus, SectionDesc, SectionDetail, SettingValue } from '../types'
 
 const APPLY_LABELS: Record<ApplyMode, string> = {
   live: 'Live',
@@ -10,7 +12,7 @@ const APPLY_LABELS: Record<ApplyMode, string> = {
   restart: 'Restart required',
 }
 
-function SectionForm({ sectionId, restartRequired }: { sectionId: string; restartRequired: string[] }) {
+export function SectionForm({ sectionId, restartRequired }: { sectionId: string; restartRequired: string[] }) {
   const [detail, setDetail] = useState<SectionDetail | null>(null)
   const [draft, setDraft] = useState<Record<string, SettingValue>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -271,9 +273,17 @@ function DataPanel() {
   )
 }
 
-export function Settings({ restartRequired, onRunWizard }: { restartRequired: string[]; onRunWizard: () => void }) {
+export function Settings({
+  restartRequired,
+  statuses,
+  onRunWizard,
+}: {
+  restartRequired: string[]
+  statuses: Record<string, ConnectorStatus>
+  onRunWizard: () => void
+}) {
   const [sections, setSections] = useState<SectionDesc[]>([])
-  const [selected, setSelected] = useState<string>('server')
+  const [selected, setSelected] = useState<string>(() => sessionStorage.getItem('settingsSection') ?? 'server')
   const [importMsg, setImportMsg] = useState<string | null>(null)
   const [formKey, setFormKey] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -307,7 +317,10 @@ export function Settings({ restartRequired, onRunWizard }: { restartRequired: st
           <button
             key={s.id}
             className={`nav-item${s.id === selected ? ' nav-item-on' : ''}`}
-            onClick={() => setSelected(s.id)}
+            onClick={() => {
+              setSelected(s.id)
+              sessionStorage.setItem('settingsSection', s.id)
+            }}
           >
             <span className={`dot ${s.available ? 'dot-connected' : 'dot-unavailable'}`} aria-hidden />
             {s.title}
@@ -343,9 +356,12 @@ export function Settings({ restartRequired, onRunWizard }: { restartRequired: st
           <>
             <h2>{section.title}</h2>
             <p className="muted">{section.description}</p>
-            {section.available ? (
+            {section.id === 'accounts' ? (
+              <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
+            ) : section.available ? (
               <>
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
+                {section.id === 'streamerbot' && <StreamerbotPanel status={statuses.streamerbot} />}
                 {section.id === 'server' && (
                   <>
                     <LanPanel key={`lan-${restartRequired.join()}`} />

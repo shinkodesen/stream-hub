@@ -135,3 +135,16 @@ def test_validate_refreshes_and_rejected_refresh_disconnects(app_client: TestCli
         app_client.portal.call(auth.validate)
     status = app_client.get("/api/twitch/auth").json()
     assert not status["connected"] and "Connect again" in status["error"]
+
+
+def test_returns_to_wizard(app_client: TestClient):
+    configure(app_client)
+    start = app_client.get("/auth/twitch/start", params={"then": "wizard"})
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    done = app_client.get("/auth/twitch/callback", params={"code": "good-code", "state": state})
+    assert done.headers["location"] == "/#/wizard"
+
+
+def test_snapshot_has_chat_prefs(app_client: TestClient):
+    snap = app_client.get("/api/snapshot").json()
+    assert snap["chat_prefs"]["bot_messages"] == "dim" and snap["reply_default"] == "live"

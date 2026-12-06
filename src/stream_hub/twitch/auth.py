@@ -82,7 +82,7 @@ class TwitchAuth:
         self.bootstrap = bootstrap
         self.bus = bus
         self.http = http
-        self._states: dict[str, float] = {}
+        self._states: dict[str, tuple[float, str]] = {}  # state -> (created, page to return to)
         self._refresh_lock = asyncio.Lock()
         self._validator: asyncio.Task[None] | None = None
         self.last_error: str | None = None
@@ -135,14 +135,14 @@ class TwitchAuth:
 
     # ----- authorization flow -------------------------------------------------
 
-    def authorize_url(self) -> str:
+    def authorize_url(self, then: str = "settings") -> str:
         creds = self.credentials()
         if creds is None:
             raise AuthError("Enter your Twitch client ID and client secret first")
         now = time.monotonic()
-        self._states = {s: t for s, t in self._states.items() if now - t < STATE_TTL_SECONDS}
+        self._states = {s: v for s, v in self._states.items() if now - v[0] < STATE_TTL_SECONDS}
         state = secrets.token_urlsafe(24)
-        self._states[state] = now
+        self._states[state] = (now, then)
         query = urlencode(
             {
                 "client_id": creds[0],
@@ -155,9 +155,13 @@ class TwitchAuth:
         )
         return f"{auth_base()}/authorize?{query}"
 
+    def page_for(self, state: str | None) -> str:
+        """The page the sign-in started from, for the redirect back."""
+        return self._states.get(state or "", (0.0, "settings"))[1]
+
     async def complete(self, code: str, state: str) -> TwitchTokens:
         """Exchange the callback's code for tokens and store them."""
-        started = self._states.pop(state, None)
+        started = self._states.pop(state, (None, ""))[0]
         if started is None or time.monotonic() - started > STATE_TTL_SECONDS:
             raise AuthError("This sign-in link expired or didn't come from Stream Hub. Click Connect again.")
         creds = self.credentials()

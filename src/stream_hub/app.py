@@ -129,11 +129,13 @@ class Hub:
     async def snapshot(self) -> dict[str, Any]:
         return {
             "version": __version__,
-            "feed": await self.db.feed(limit=200),
+            "feed": await self.db.feed(limit=self.settings.chat.feed_history),
             "status": self.status.snapshot(),
             "live": self.sessions.snapshot(),
             "restart_required": self.settings.restart_required(),
             "wizard_completed": self.settings.wizard.completed,
+            "chat_prefs": self.settings.chat.model_dump(),
+            "reply_default": self.settings.streamerbot.default_reply_target,
         }
 
 

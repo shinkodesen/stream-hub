@@ -87,8 +87,8 @@ export default function App() {
       <main className="main">
         {route === 'dashboard' && <Dashboard hub={hub} />}
         {route === 'timeline' && <Timeline />}
-        {route === 'settings' && <Settings restartRequired={hub.restartRequired} onRunWizard={() => go('wizard')} />}
-        {route === 'wizard' && <Wizard onDone={() => go('dashboard')} />}
+        {route === 'settings' && <Settings restartRequired={hub.restartRequired} statuses={hub.status} onRunWizard={() => go('wizard')} />}
+        {route === 'wizard' && <Wizard hub={hub} onDone={() => go('dashboard')} />}
       </main>
       {hub.version && <footer className="footer">Stream Hub {hub.version}</footer>}
     </div>

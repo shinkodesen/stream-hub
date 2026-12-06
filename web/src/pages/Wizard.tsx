@@ -1,10 +1,17 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { AccountsPanel } from '../components/AccountsPanel'
+import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import type { HubState } from '../useHub'
+import { SectionForm } from './Settings'
 
 interface Step {
   id: string
   title: string
+  /** Not built yet: the step only offers to skip. */
   phase?: number
+  /** A connector the step sets up; it counts as skipped unless that's connected. */
+  connector?: string
   blurb: string
 }
 
@@ -15,26 +22,37 @@ const STEPS: Step[] = [
     blurb:
       "This walks you through connecting each service. You can skip anything and set it up later in Settings.",
   },
-  { id: 'twitch', title: 'Twitch', phase: 2, blurb: 'Connect your broadcaster account so chat and events show up in your feed.' },
+  { id: 'twitch', title: 'Twitch', connector: 'twitch', blurb: 'Connect your broadcaster account so chat and events show up in your feed.' },
   { id: 'youtube', title: 'YouTube', phase: 5, blurb: 'Connect your channel for live chat, memberships and Super Chats.' },
-  { id: 'streamerbot', title: 'Streamer.bot', phase: 2, blurb: 'Send replies as your bot account through Streamer.bot.' },
+  { id: 'streamerbot', title: 'Streamer.bot', connector: 'streamerbot', blurb: 'Send replies as your bot account through Streamer.bot.' },
   { id: 'obs', title: 'OBS', phase: 3, blurb: 'Control scenes and see stream stats through obs-websocket.' },
   { id: 'touchportal', title: 'Touch Portal', phase: 4, blurb: 'Install the plugin so your tablet deck can control the hub.' },
   { id: 'transcription', title: 'Transcription', phase: 6, blurb: 'Pick your microphone and model for the voice transcript.' },
   { id: 'done', title: "You're set", blurb: 'Open the dashboard to see your feed. Try a fake event to see how it looks.' },
 ]
 
-export function Wizard({ onDone }: { onDone: () => void }) {
-  const [index, setIndex] = useState(0)
+const STEP_KEY = 'wizardStep'
+
+export function Wizard({ hub, onDone }: { hub: HubState; onDone: () => void }) {
+  // Remembered so returning from Twitch's sign-in page lands on the same step.
+  const [index, setIndexState] = useState(() => Math.min(Number(sessionStorage.getItem(STEP_KEY) ?? 0), STEPS.length - 1))
   const [skipped, setSkipped] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const step = STEPS[index]
   const last = index === STEPS.length - 1
+  const isConnected = step.connector ? hub.status[step.connector]?.state === 'connected' : false
+  const skippable = step.phase !== undefined || (step.connector !== undefined && !isConnected)
+
+  const setIndex = (i: number) => {
+    sessionStorage.setItem(STEP_KEY, String(i))
+    setIndexState(i)
+  }
 
   const finish = async (skippedSteps: string[]) => {
     setError(null)
     try {
       await api('/api/settings/wizard', { method: 'PUT', body: { completed: true, skipped_steps: skippedSteps } })
+      sessionStorage.removeItem(STEP_KEY)
       onDone()
     } catch (e) {
       setError((e as Error).message)
@@ -42,11 +60,8 @@ export function Wizard({ onDone }: { onDone: () => void }) {
   }
 
   const next = () => {
-    let nextSkipped = skipped
-    if (step.phase !== undefined) {
-      nextSkipped = [...skipped.filter((s) => s !== step.id), step.id]
-      setSkipped(nextSkipped)
-    }
+    const nextSkipped = skippable ? [...skipped.filter((s) => s !== step.id), step.id] : skipped.filter((s) => s !== step.id)
+    setSkipped(nextSkipped)
     if (last) void finish(nextSkipped)
     else setIndex(index + 1)
   }
@@ -70,6 +85,13 @@ export function Wizard({ onDone }: { onDone: () => void }) {
             <p className="muted small">Skip it for now. It'll be under Settings once it's built.</p>
           </div>
         )}
+        {step.id === 'twitch' && <AccountsPanel status={hub.status.twitch} then="wizard" />}
+        {step.id === 'streamerbot' && (
+          <>
+            <SectionForm sectionId="streamerbot" restartRequired={hub.restartRequired} />
+            <StreamerbotPanel status={hub.status.streamerbot} />
+          </>
+        )}
         {error && <p className="error">{error}</p>}
         <div className="form-actions">
           {index > 0 && (
@@ -79,12 +101,15 @@ export function Wizard({ onDone }: { onDone: () => void }) {
           )}
           <span className="spacer" />
           {!last && index > 0 && (
-            <button className="btn btn-ghost" onClick={() => void finish(STEPS.filter((s) => s.phase).map((s) => s.id))}>
+            <button
+              className="btn btn-ghost"
+              onClick={() => void finish(STEPS.filter((s) => s.phase || s.connector).map((s) => s.id))}
+            >
               Skip setup
             </button>
           )}
           <button className="btn btn-primary" onClick={next}>
-            {last ? 'Open dashboard' : step.phase !== undefined ? 'Skip for now' : 'Get started'}
+            {last ? 'Open dashboard' : index === 0 ? 'Get started' : skippable ? 'Skip for now' : 'Next'}
           </button>
         </div>
       </section>

@@ -107,8 +107,9 @@ class Connector:
             except Exception as exc:  # noqa: BLE001 - any failure means reconnect
                 self.log.warning("%s disconnected: %s", self.name, exc, exc_info=self.log.isEnabledFor(logging.DEBUG))
                 detail = str(exc) or exc.__class__.__name__
+            end = "" if detail.endswith((".", "?", "!")) else "."
             await self.status.set(
-                self.name, ConnectorState.DISCONNECTED, f"{detail}. Retrying in {int(self._backoff)}s"
+                self.name, ConnectorState.DISCONNECTED, f"{detail}{end} Retrying in {int(self._backoff)}s"
             )
             await asyncio.sleep(self._backoff)
             self._backoff = min(self._backoff * 2, MAX_BACKOFF_SECONDS)

@@ -1,4 +1,4 @@
-import type { HubEvent, Platform } from './types'
+import type { ChatPrefs, HubEvent, Platform } from './types'
 
 export function formatTime(ts: string): string {
   return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
@@ -87,6 +87,54 @@ export function describeEvent(e: HubEvent): string {
   }
 }
 
-export function isPinnable(e: HubEvent): boolean {
-  return e.kind === 'raid' || (e.kind === 'gift_subs' && Number(e.payload.count) >= 5)
+function nameSet(csv: string): Set<string> {
+  return new Set(csv.split(',').map((n) => n.trim().toLowerCase().replace(/^@/, '')).filter(Boolean))
+}
+
+/** Feed rules from the Chat feed settings, prepared once per settings change. */
+export interface FeedRules {
+  prefs: ChatPrefs
+  bots: Set<string>
+  ignored: Set<string>
+}
+
+export function feedRules(prefs: ChatPrefs): FeedRules {
+  return { prefs, bots: nameSet(prefs.bot_names), ignored: nameSet(prefs.ignored_users) }
+}
+
+export function isBot(e: HubEvent, rules: FeedRules): boolean {
+  return Boolean(e.user && (e.user.is_bot || rules.bots.has(e.user.login.toLowerCase())))
+}
+
+/** Whether an item shows in the feed. Hidden items are still saved. */
+export function isShown(e: HubEvent, rules: FeedRules): boolean {
+  const p = rules.prefs
+  const login = e.user?.login.toLowerCase() ?? ''
+  switch (e.kind) {
+    case 'chat':
+      if (rules.ignored.has(login)) return false
+      return !(p.bot_messages === 'hide' && isBot(e, rules))
+    case 'follow':
+      return p.show_follows
+    case 'subscribe':
+    case 'resub':
+      return p.show_subs
+    case 'gift_subs':
+      return p.show_gift_subs
+    case 'cheer':
+      return p.show_cheers && Number(e.payload.bits ?? 0) >= p.min_cheer_bits
+    case 'raid':
+      return p.show_raids && Number(e.payload.viewers ?? 0) >= p.min_raid_viewers
+    case 'redemption':
+      return p.show_redemptions
+    default:
+      return true
+  }
+}
+
+export function isPinnable(e: HubEvent, rules: FeedRules): boolean {
+  const p = rules.prefs
+  if (e.kind === 'raid') return p.pin_raids
+  if (e.kind === 'gift_subs') return p.pin_gift_subs_at > 0 && Number(e.payload.count) >= p.pin_gift_subs_at
+  return false
 }

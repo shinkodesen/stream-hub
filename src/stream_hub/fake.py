@@ -46,6 +46,29 @@ def chat(platform: Platform | None = None) -> HubEvent:
     return HubEvent(platform=p, kind=EventKind.CHAT, user=_user(p), payload={"text": random.choice(CHAT_LINES)})
 
 
+EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0"
+
+
+def emote_chat() -> HubEvent:
+    """Twitch chat with global emotes and a reply, shaped like the EventSub connector's."""
+    fragments = [
+        {"type": "text", "text": "that dodge was clean "},
+        {"type": "emote", "text": "PogChamp", "id": "305954156", "url": EMOTE_URL.format(id="305954156")},
+        {"type": "text", "text": " "},
+        {"type": "mention", "text": "@friendlystreamer"},
+        {"type": "text", "text": " "},
+        {"type": "emote", "text": "Kappa", "id": "25", "url": EMOTE_URL.format(id="25")},
+    ]
+    return HubEvent(
+        platform=Platform.TWITCH, kind=EventKind.CHAT, user=_user(Platform.TWITCH),
+        payload={
+            "text": "".join(f["text"] for f in fragments),
+            "fragments": fragments,
+            "reply_to": {"user": "friendlystreamer", "text": "did you see that??"},
+        },
+    )
+
+
 def bot_chat() -> HubEvent:
     return HubEvent(
         platform=Platform.TWITCH, kind=EventKind.CHAT, user=BOT,
@@ -97,6 +120,7 @@ def superchat() -> HubEvent:
 
 FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "chat": ("Chat message", chat),
+    "emote_chat": ("Chat with emotes", emote_chat),
     "bot_chat": ("Bot message", bot_chat),
     "transcript": ("Voice segment", transcript),
     "follow": ("Follow", _simple(EventKind.FOLLOW, dict)),

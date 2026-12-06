@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import types
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin
 
 import annotated_types
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..logging_setup import LOG_LEVELS
 
@@ -108,6 +109,42 @@ class DataSettings(SectionModel):
     )
 
 
+class TranscriptionSettings(SectionModel):
+    # Microphone, model and GPU settings arrive with the transcription worker in Phase 6.
+    save_text_files: bool = Field(
+        True,
+        title="Save transcripts as text files",
+        description="Write your voice transcript to a text file per session, as it's transcribed.",
+        json_schema_extra=_meta(),
+    )
+    text_folder: str = Field(
+        "",
+        title="Transcript folder",
+        description="Full path of the folder for transcript files. Leave empty to use the transcripts folder inside the data folder.",
+        json_schema_extra=_meta(),
+    )
+    include_timestamps: bool = Field(
+        True,
+        title="Include timestamps",
+        description="Start each line with the local time you said it, like [19:02:08].",
+        json_schema_extra=_meta(),
+    )
+    save_outside_sessions: bool = Field(
+        True,
+        title="Save voice outside a stream",
+        description="When you're not live, save your transcript to a file per day instead of skipping it.",
+        json_schema_extra=_meta(),
+    )
+
+    @field_validator("text_folder")
+    @classmethod
+    def _absolute_folder(cls, value: str) -> str:
+        value = value.strip()
+        if value and not Path(value).is_absolute():
+            raise ValueError(r"Enter a full path, like C:\Users\you\Documents\Transcripts, or leave it empty")
+        return value
+
+
 class WizardState(SectionModel):
     completed: bool = False
     skipped_steps: list[str] = Field(default_factory=list)
@@ -136,7 +173,13 @@ SECTIONS: list[SectionSpec] = [
     SectionSpec("chat", "Chat feed", 2, description="Bot messages, event display, notifications."),
     SectionSpec("obs", "OBS", 3, description="obs-websocket connection and stats warnings."),
     SectionSpec("touchportal", "Touch Portal", 4, description="Plugin, states and events."),
-    SectionSpec("transcription", "Transcription", 6, description="Microphone, model and GPU."),
+    SectionSpec(
+        "transcription",
+        "Transcription",
+        6,
+        TranscriptionSettings,
+        description="Transcript text files. Microphone, model and GPU settings arrive in Phase 6.",
+    ),
     SectionSpec(
         "data", "Data", 1, DataSettings, description="Retention, backups and export defaults."
     ),

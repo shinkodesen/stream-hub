@@ -25,6 +25,7 @@ from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, reg
 from .sessions import SessionManager
 from .settings import SettingsService
 from .status import StatusRegistry
+from .transcripts import TranscriptFiles
 
 if TYPE_CHECKING:
     import uvicorn
@@ -50,6 +51,7 @@ class Hub:
             self.db, self.bus, resume_window=lambda: timedelta(minutes=self.settings.server.session_resume_minutes)
         )
         self.maintenance = Maintenance(self.db, self.settings, bootstrap)
+        self.transcripts = TranscriptFiles(self.db, self.settings, bootstrap)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -63,6 +65,7 @@ class Hub:
 
         self.bus.add_processor(self.sessions.process)
         self.bus.on_event(self._store_event)
+        self.bus.on_event(self.transcripts.handle)
         self.bus.on_notice("settings.changed", self._on_settings_changed)
 
         self.lan_active = self.settings.server.lan_dashboard

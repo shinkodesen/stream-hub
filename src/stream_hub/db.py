@@ -275,6 +275,14 @@ class Database:
             row = await cur.fetchone()
         return dict(row) if row else None
 
+    async def transcript_segments(self, session_id: int) -> list[dict[str, Any]]:
+        async with self.conn.execute(
+            "SELECT id, start_ts, end_ts, text FROM transcript_segments "
+            "WHERE session_id = ? AND hidden = 0 ORDER BY start_ts",
+            (session_id,),
+        ) as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
     # ----- live state -------------------------------------------------------
 
     async def load_live_state(self) -> dict[str, dict[str, str]]:

@@ -62,6 +62,33 @@ async def sessions(limit: int = Query(50, ge=1, le=500), hub: Hub = Depends(get_
     return await hub.db.list_sessions(limit)
 
 
+@router.post("/sessions/{session_id}/transcript-file")
+async def write_transcript_file(session_id: int, hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    try:
+        path = await hub.transcripts.write_session(session_id)
+    except KeyError:
+        raise HTTPException(404, "Unknown session") from None
+    return {"path": str(path), "name": path.name}
+
+
+@router.get("/transcripts")
+async def transcripts_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    return {
+        "enabled": hub.settings.transcription.save_text_files,
+        "folder": str(hub.transcripts.folder()),
+    }
+
+
+@router.post("/transcripts/open", dependencies=[Depends(require_local)])
+async def open_transcripts(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    folder = hub.transcripts.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(folder)  # noqa: S606 - opens Explorer on the local machine
+        return {"ok": True}
+    return {"ok": False, "path": str(folder)}
+
+
 @router.post("/restart", dependencies=[Depends(require_local)])
 async def restart(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     hub.request_restart()

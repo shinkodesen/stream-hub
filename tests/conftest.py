@@ -37,3 +37,26 @@ def client(bootstrap: Bootstrap, secrets: MemorySecretStore) -> Iterator[TestCli
     app = create_app(bootstrap, secrets=secrets)
     with TestClient(app, base_url=BASE_URL, client=LOCAL) as c:
         yield c
+
+
+class _BlockedWorker:
+    """Stands in for the real transcriber process, which would open the microphone and GPU."""
+
+    def __init__(self, config: object) -> None:
+        self.returncode = None
+        self.last_stderr: list[str] = []
+
+    async def start(self) -> None:
+        raise RuntimeError("The real transcriber is blocked in tests")
+
+    async def messages(self):  # pragma: no cover - start() always fails
+        return
+        yield
+
+    async def stop(self) -> None:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def no_real_transcriber(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("stream_hub.transcription.connector.ProcessWorker", _BlockedWorker)

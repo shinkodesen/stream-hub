@@ -39,9 +39,23 @@ function ChatText({ e }: { e: HubEvent }) {
   )
 }
 
-/** bot: how a bot message shows ('show' or 'dim'; hidden ones aren't rendered). */
-export function FeedRow({ e, bot = false, dimBots = true }: { e: HubEvent; bot?: boolean; dimBots?: boolean }) {
-  const time = <span className="ts">{formatTime(e.ts)}</span>
+/** Shown in the feed while a phrase of your voice is being transcribed. */
+export function TranscribingRow({ since }: { since: string | null }) {
+  return (
+    <div className="row row-voice row-transcribing" role="status">
+      <span className="ts">{since ? formatTime(since) : ''}</span>
+      <span className="icon" aria-hidden>🎙️</span>
+      <span className="body text">Transcribing…</span>
+    </div>
+  )
+}
+
+/**
+ * bot: how a bot message shows ('show' or 'dim'; hidden ones aren't rendered).
+ * time: replaces the clock time (e.g. a VOD offset on the timeline).
+ */
+export function FeedRow({ e, bot = false, dimBots = true, time: timeText }: { e: HubEvent; bot?: boolean; dimBots?: boolean; time?: string }) {
+  const time = <span className="ts">{timeText ?? formatTime(e.ts)}</span>
 
   if (e.kind === 'chat') {
     const reply: { user?: string; text?: string } | undefined = e.payload.reply_to
@@ -65,11 +79,15 @@ export function FeedRow({ e, bot = false, dimBots = true }: { e: HubEvent; bot?:
   }
 
   if (e.kind === 'transcript') {
+    const low = Boolean(e.payload.hidden)
     return (
-      <div className="row row-voice">
+      <div className={`row row-voice${low ? ' row-voice-low' : ''}`} title={low ? 'Low confidence: probably not speech, or misheard' : undefined}>
         {time}
         <span className="icon" aria-hidden>🎙️</span>
-        <span className="body text">{e.payload.text}</span>
+        <span className="body text">
+          {e.payload.text}
+          {low && <span className="low-tag">low confidence</span>}
+        </span>
       </div>
     )
   }

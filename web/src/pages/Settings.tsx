@@ -3,6 +3,7 @@ import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { FieldInput } from '../components/FieldInput'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { TranscriptionSetup } from '../components/TranscriptionSetup'
 import { formatBytes, formatDateTime } from '../format'
 import type { ApplyMode, ConnectorStatus, SectionDesc, SectionDetail, SettingValue } from '../types'
 
@@ -360,6 +361,7 @@ export function Settings({
               <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
             ) : section.available ? (
               <>
+                {section.id === 'transcription' && <TranscriptionSetup key={`ts-${formKey}`} status={statuses.transcription} />}
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
                 {section.id === 'streamerbot' && <StreamerbotPanel status={statuses.streamerbot} />}
                 {section.id === 'server' && (

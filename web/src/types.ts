@@ -106,6 +106,8 @@ export interface Snapshot {
   wizard_completed: boolean
   chat_prefs: ChatPrefs
   reply_default: ReplyTarget
+  /** A phrase is being transcribed right now. */
+  transcribing?: boolean
 }
 
 export type FieldType = 'bool' | 'int' | 'number' | 'str' | 'enum' | 'json'
@@ -142,6 +144,44 @@ export interface SectionDetail {
   fields: FieldDesc[]
   values: Record<string, SettingValue>
   restart_required: string[]
+}
+
+export interface AudioDevice {
+  id: string
+  name: string
+  hostapi: string
+  channels: number
+  samplerate: number
+  default: boolean
+}
+
+export interface GpuInfo {
+  cuda_devices: number
+  name: string | null
+  vram_total_mb: number | null
+  vram_free_mb: number | null
+  driver: string | null
+  cuda_libraries?: boolean
+  error: string | null
+}
+
+export interface TranscriptionInfo {
+  installed: boolean
+  missing: string[]
+  install_command: string
+  enabled: boolean
+  /** The worker's "ready" message while it runs. */
+  running: { model?: string; device?: string; compute_type?: string; input?: string; gpu?: Partial<GpuInfo>; warning?: string | null }
+  processing: boolean
+}
+
+export type TimeDisplay = 'wall_clock' | 'twitch_vod' | 'youtube_vod'
+export type ExportFormat = 'json' | 'markdown' | 'csv'
+
+export interface TimelineResponse {
+  session: SessionRow
+  items: HubEvent[]
+  defaults: { time_display: TimeDisplay; export_format: ExportFormat }
 }
 
 export interface SessionRow {

@@ -2,7 +2,7 @@
 
 A locally hosted streaming companion app that runs on your streaming PC. It combines Twitch and YouTube chat and events into one personal feed, controls OBS, works with Touch Portal, sends outgoing chat through Streamer.bot, and keeps a timestamped transcript of your voice alongside chat.
 
-> **Status:** Phase 2 (Twitch + Streamer.bot) built: Twitch sign-in, live chat and events in the feed, and replies through Streamer.bot. It's tested against fake Twitch and Streamer.bot servers; trying it live needs your own Twitch app and Streamer.bot action (below). See [PLAN.md](PLAN.md) for the full design and build phases.
+> **Status:** Phase 3 (transcription and session timeline) built: your voice is transcribed on your GPU and shown in the feed, and the Timeline page merges voice, chat and events with search and export. It's tested with fake audio and a fake speech engine, and hasn't been checked with a real microphone and GPU yet. Phase 2 (Twitch + Streamer.bot) is tested against fake servers; trying it live needs your own Twitch app and Streamer.bot action (below). See [PLAN.md](PLAN.md) for the full design and build phases.
 
 ## Features (planned)
 
@@ -66,6 +66,18 @@ The dashboard opens at http://localhost:3000. On first run the setup wizard walk
 - **Secrets** go in Windows Credential Manager under `stream-hub`.
 - `uv run stream-hub --no-browser` starts without opening the browser.
 
+### Voice transcription (optional)
+
+Transcription needs a few large extra packages (faster-whisper and NVIDIA's CUDA libraries, over 1 GB), so they aren't installed by default. To add them:
+
+```powershell
+uv sync --extra transcription
+```
+
+Then turn it on under **Settings, Transcription** (or in the setup wizard), pick your microphone and press **Check GPU**. The speech model (about 1.6 GB for Large v3 Turbo) downloads the first time transcription starts. Without an NVIDIA GPU it falls back to the smaller `small.en` model on the CPU, which is less accurate.
+
+For the cleanest transcript, pick your processed mic (after noise suppression), for example through a virtual audio cable or OBS's monitor output.
+
 ### Development
 
 ```powershell
@@ -84,7 +96,7 @@ Environment overrides for testing against mock servers: `STREAM_HUB_TWITCH_AUTH_
 
 1. ~~Foundation: server, event bus, database, settings, dashboard shell~~ ✅
 2. ~~Twitch + Streamer.bot: sign-in, chat and events, replies as your bot~~ ✅ (awaiting a live check)
-3. Transcription and session timeline
+3. ~~Transcription and session timeline~~ ✅ (awaiting a check with a real mic and GPU)
 4. OBS
 5. Touch Portal
 6. YouTube

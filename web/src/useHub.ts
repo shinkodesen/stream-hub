@@ -13,6 +13,9 @@ export interface HubState {
   wizardCompleted: boolean
   chatPrefs: ChatPrefs
   replyDefault: ReplyTarget
+  /** Start time of the phrase being transcribed, or null. */
+  transcribingSince: string | null
+  transcribing: boolean
 }
 
 const initial: HubState = {
@@ -26,6 +29,8 @@ const initial: HubState = {
   wizardCompleted: true,
   chatPrefs: DEFAULT_CHAT_PREFS,
   replyDefault: 'live',
+  transcribing: false,
+  transcribingSince: null,
 }
 
 type Message =
@@ -33,6 +38,7 @@ type Message =
   | { type: 'event'; data: HubEvent }
   | { type: 'status'; data: ConnectorStatus }
   | { type: 'live_state'; data: LiveState }
+  | { type: 'transcription'; data: { processing: boolean; since: string | null } }
   | { type: 'settings.changed'; data: { section: string; values: Record<string, unknown>; restart_required: string[] } }
 
 /** Insert keeping time order. Voice segments can arrive after newer chat. */
@@ -58,6 +64,8 @@ function reduce(state: HubState, msg: Message): HubState {
         wizardCompleted: msg.data.wizard_completed,
         chatPrefs: { ...DEFAULT_CHAT_PREFS, ...msg.data.chat_prefs },
         replyDefault: msg.data.reply_default ?? 'live',
+        transcribing: Boolean(msg.data.transcribing),
+        transcribingSince: null,
       }
     case 'event':
       return { ...state, feed: insertSorted(state.feed, msg.data, state.chatPrefs.feed_history) }
@@ -65,6 +73,8 @@ function reduce(state: HubState, msg: Message): HubState {
       return { ...state, status: { ...state.status, [msg.data.name]: msg.data } }
     case 'live_state':
       return { ...state, live: msg.data }
+    case 'transcription':
+      return { ...state, transcribing: msg.data.processing, transcribingSince: msg.data.processing ? msg.data.since : null }
     case 'settings.changed':
       return {
         ...state,

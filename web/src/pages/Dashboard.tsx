@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { FeedRow } from '../components/FeedRow'
+import { FeedRow, TranscribingRow } from '../components/FeedRow'
 import { StatusList } from '../components/StatusList'
 import { type FeedRules, feedRules, formatTime, isBot, isPinnable, isShown } from '../format'
 import type { HubEvent, ReplyTarget } from '../types'
@@ -31,6 +31,19 @@ function useFilters(): [Record<Filter, boolean>, (f: Filter) => void] {
       return next
     })
   return [filters, toggle]
+}
+
+function useStoredFlag(key: string, initial: boolean): [boolean, () => void] {
+  const [value, setValue] = useState(() => {
+    const stored = localStorage.getItem(key)
+    return stored === null ? initial : stored === 'true'
+  })
+  const toggle = () =>
+    setValue((cur) => {
+      localStorage.setItem(key, String(!cur))
+      return !cur
+    })
+  return [value, toggle]
 }
 
 function useNow(intervalMs: number): number {
@@ -105,15 +118,20 @@ function ReplyBox({ hub }: { hub: HubState }) {
 function Feed({ hub }: { hub: HubState }) {
   const feed = hub.feed
   const [filters, toggle] = useFilters()
+  const [showLowConfidence, toggleLowConfidence] = useStoredFlag('feedShowLowConfidence', false)
   const listRef = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const now = useNow(1000)
   const rules = useMemo(() => feedRules(hub.chatPrefs), [hub.chatPrefs])
 
   const visible = useMemo(
-    () => feed.filter((e) => filters[category(e)] && isShown(e, rules)),
-    [feed, filters, rules],
+    () =>
+      feed.filter(
+        (e) => filters[category(e)] && isShown(e, rules) && (showLowConfidence || !(e.kind === 'transcript' && e.payload.hidden)),
+      ),
+    [feed, filters, rules, showLowConfidence],
   )
+  const transcribing = hub.transcribing && filters.voice
   const pinned = visible.filter((e) => isPinnable(e, rules) && now - Date.parse(e.ts) < PIN_MS)
   const row = (e: HubEvent, key: string) => (
     <FeedRow key={key} e={e} bot={isBot(e, rules)} dimBots={rules.prefs.bot_messages === 'dim'} />
@@ -122,7 +140,7 @@ function Feed({ hub }: { hub: HubState }) {
   useLayoutEffect(() => {
     const el = listRef.current
     if (el && atBottom) el.scrollTop = el.scrollHeight
-  }, [visible, atBottom])
+  }, [visible, atBottom, transcribing])
 
   const onScroll = () => {
     const el = listRef.current
@@ -144,6 +162,16 @@ function Feed({ hub }: { hub: HubState }) {
               {FILTER_LABELS[f]}
             </button>
           ))}
+          {filters.voice && (
+            <button
+              className={`chip${showLowConfidence ? ' chip-on' : ''}`}
+              aria-pressed={showLowConfidence}
+              title="Voice segments that are probably not speech, or misheard. Hidden by default."
+              onClick={toggleLowConfidence}
+            >
+              Low-confidence voice
+            </button>
+          )}
         </div>
       </header>
       {pinned.length > 0 && (
@@ -152,7 +180,7 @@ function Feed({ hub }: { hub: HubState }) {
         </div>
       )}
       <div className="feed" ref={listRef} onScroll={onScroll}>
-        {visible.length === 0 ? (
+        {visible.length === 0 && !transcribing ? (
           <div className="empty">
             <p>Your feed is empty.</p>
             <p className="muted">Chat, events and your voice show up here. Try a fake event from the panel on the right.</p>
@@ -160,6 +188,7 @@ function Feed({ hub }: { hub: HubState }) {
         ) : (
           visible.map((e) => row(e, e.id))
         )}
+        {transcribing && <TranscribingRow since={hub.transcribingSince} />}
       </div>
       {!atBottom && (
         <button

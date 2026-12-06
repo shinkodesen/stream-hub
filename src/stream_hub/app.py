@@ -27,6 +27,7 @@ from .secret_store import KeyringSecretStore, SecretStore, ensure_lan_token, reg
 from .sessions import SessionManager
 from .settings import SettingsService
 from .status import StatusRegistry
+from .transcription.connector import TranscriptionConnector
 from .transcripts import TranscriptFiles
 from .twitch import TwitchAuth, TwitchConnector
 
@@ -68,6 +69,7 @@ class Hub:
             is_live=lambda: Platform.TWITCH in self.sessions.live,
         )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
+        self.transcription = TranscriptionConnector(self.bus, self.status, self.settings)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -91,9 +93,11 @@ class Hub:
         await self.twitch_auth.start()
         await self.twitch.start()
         await self.streamerbot.start()
+        await self.transcription.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.transcription.stop()
         await self.streamerbot.stop()
         await self.twitch.stop()
         await self.twitch_auth.stop()
@@ -136,6 +140,7 @@ class Hub:
             "wizard_completed": self.settings.wizard.completed,
             "chat_prefs": self.settings.chat.model_dump(),
             "reply_default": self.settings.streamerbot.default_reply_target,
+            "transcribing": self.transcription.processing,
         }
 
 
@@ -205,11 +210,15 @@ def create_app(
     from .api.auth import router as auth_router
     from .api.chat import router as chat_router
     from .api.routes import router as api_router
+    from .api.timeline import router as timeline_router
+    from .api.transcription import router as transcription_router
     from .api.ws import router as ws_router
 
     app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(transcription_router)
+    app.include_router(timeline_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

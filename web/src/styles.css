@@ -204,3 +204,23 @@ a { color: var(--accent); }
 .connect-twitch { background: #9146ff; border-color: #9146ff; color: #fff; font-weight: 600; }
 .feed-card .jump { bottom: 72px; }
 .btn.disabled { opacity: 0.5; pointer-events: none; }
+
+/* Phase 3: transcription and session timeline */
+.row-voice-low { opacity: 0.6; border-left-style: dashed; }
+.low-tag { margin-left: 8px; font-size: 10px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--voice); color: var(--voice); vertical-align: 1px; }
+.row-transcribing .text { color: var(--voice); font-style: italic; animation: transcribing-pulse 1.4s ease-in-out infinite; }
+@keyframes transcribing-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .row-transcribing .text { animation: none; } }
+.transcription-setup .field:first-of-type { border-top: none; }
+.install-note { text-align: left; margin-bottom: 12px; }
+.mic-picker { align-items: center; }
+.mic-picker select { max-width: 100%; }
+.timeline-card .card-header { flex-wrap: wrap; }
+.timeline-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.timeline-controls input[type=search] { flex: 1; min-width: 220px; }
+.timeline-controls .chips { margin-left: 0; flex-wrap: wrap; }
+.input-compact { min-width: 0; padding: 4px 8px; font-size: 12px; }
+.timeline-list { border-top: 1px solid var(--border); padding-top: 8px; }
+.timeline-list .row { grid-template-columns: 72px 22px minmax(0, 1fr); }
+.timeline-more { margin-top: 12px; align-items: center; }
+.row-actions { display: inline-flex; gap: 6px; }

@@ -266,6 +266,30 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
   - studio-mode transition
 - **Stats:** `GetStats` every 2 s. The dashboard warns on dropped frames, CPU and render lag.
 
+**As built (Phase 4, tested against a fake obs-websocket server, not yet against real OBS):**
+- `connectors/obs.py` speaks obs-websocket v5 directly over `websockets`: Hello (op 0) with an optional challenge and salt, Identify (op 1) subscribing to General, Scenes, Inputs, Transitions, Outputs, SceneItems, Ui and the high-volume `InputVolumeMeters`, then Request (op 6) and RequestResponse (op 7) with request ids and a 5 s timeout. A wrong password (close code 4009) shows as an error until the password is changed.
+- While OBS is closed it checks again quietly every *reconnect interval* seconds, with one log line and one status update.
+- **State in memory:** scenes in OBS's order with their sources, the current program and preview scene, studio mode, audio inputs and mute, and stream, recording and replay buffer state. Structural events (scenes, inputs or scene items added, removed or renamed) trigger a short debounced reload.
+- **Bus notices:** `obs` (whole state), `obs.stats` (stats and warnings) and `obs.meter` (mic level, at most 10 per second). The dashboard snapshot includes `obs`.
+- **No feed rows:** OBS changes don't become feed or system events. Scene switches and mute toggles would clutter the chat feed, and going live already shows from the platforms. Everything OBS appears in the dashboard's OBS card.
+- **Warnings:** dropped frames (network, from `GetStreamStatus`), render lag and encoding lag (from `GetStats`) as a percentage over a rolling window, OBS CPU use, the stream reconnecting, and low disk space while recording. Thresholds and the window are OBS settings and apply live.
+- **Commands:** `ObsCommands` (`obs_commands.py`) is shared by the REST API and the Touch Portal plugin. It checks names against the live state (case-insensitive), and start and stop are idempotent. Errors carry a status: 503 not connected, 404 unknown scene, source or input, 409 not possible now, 502 OBS refused.
+- **REST endpoints** (JSON bodies; every field optional unless noted):
+
+  | Endpoint | Body | Does |
+  |---|---|---|
+  | `GET /api/obs` | | State, stats, warnings and the address |
+  | `POST /api/obs/scene` | `scene` (required), `target`: `program` or `preview` | Switch scene |
+  | `POST /api/obs/source` | `source` (required), `scene` (default: current), `visible` (default: toggle) | Show, hide or toggle a source |
+  | `POST /api/obs/mute` | `input` (default: mic), `muted` (default: toggle) | Mute, unmute or toggle |
+  | `POST /api/obs/stream` | `action`: `start`, `stop` or `toggle` (default) | Stream control |
+  | `POST /api/obs/record` | `action`: `start`, `stop` or `toggle` (default) | Recording control |
+  | `POST /api/obs/replay/save` | | Save the replay buffer |
+  | `POST /api/obs/studio/transition` | `scene` (put in preview first) | Studio-mode transition |
+  | `POST /api/obs/reconnect` | | Connect now instead of waiting for the next check |
+
+- **Not covered yet:** sources inside groups aren't listed on the dashboard (they can still be toggled by exact name through the API), and starting or stopping the replay buffer or studio mode itself isn't offered.
+
 ---
 
 ## 11. Touch Portal
@@ -384,10 +408,12 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - send-chat action (dropdown) and setup steps
 - default reply target
 
-**4. OBS**
-- host, port, password, Test connection
+**4. OBS** (built in Phase 4)
+- enable, host, port, password, Try now
 - reconnect interval
-- stats warning thresholds
+- microphone source (defaults to OBS's first Mic/Aux device), with the list of OBS audio sources
+- confirm before the dashboard starts or stops the stream or recording
+- stats interval, and warning thresholds for dropped frames, render lag, encoding lag and CPU, plus the warning window
 
 **5. Touch Portal**
 - enable
@@ -509,7 +535,7 @@ stream-hub/
 | **1. Foundation** | uv project, FastAPI, event bus, SQLite, sessions, settings framework + keyring, Server and Data settings, first-run wizard shell, dashboard shell, fake-event button | The dashboard shows fake events live, and settings save and reload |
 | **2. Twitch + Streamer.bot** | Twitch OAuth, EventSub chat and events, Accounts, Platforms, Streamer.bot and Chat feed settings, feed rendering, reply box through Streamer.bot | Live Twitch chat and events appear in the feed, and replies post as the bot |
 | **3. Transcription** | GPU worker, capture-anchored timestamps, transcript storage, voice rows in feed, timeline page, exports, optional mic recording | The voice transcript lines up with chat and events and exports cleanly |
-| **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear |
+| **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear. **Built; tested against a fake obs-websocket server, awaiting a check against real OBS.** |
 | **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update |
 | **6. YouTube** | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
 | **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |

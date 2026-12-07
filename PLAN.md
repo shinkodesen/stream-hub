@@ -368,6 +368,7 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - **Events** (fired with `triggerEvent`; local states in brackets): Raid received at or above *raid viewers* (raider, viewers, platform); Gift bomb of subs or memberships at or above *gift bomb* (gifter, count, platform); Super Chat at or above *amount*, in its own currency (sender, amount, display amount, currency, message); Platform went live and Platform went offline (platform). Live and offline fire only on real changes, not when a platform re-confirms after a restart.
 - **Timestamps:** marks are stored as `marker` events (`platform: hub`, payload `{label, source}`) in the existing `events` table, so no migration was needed. They show in the feed and the session's timeline data.
 - **REST additions** for Touch Portal's HTTP action (same access rules as everything else: open on this PC, LAN only with LAN access on and the token): `POST /api/streamerbot/action` (`action` name or `id`, optional `args`), `POST /api/markers` (optional `label`), plus `GET /api/touchportal`, `POST /api/touchportal/reconnect` and the downloads above. Chat already had `POST /api/chat/send`.
+- **Phase 7 addition (plugin version 2):** the event *Automation rule fired* (local states: rule name, trigger, user, platform, amount) and the state *Last automation rule fired*, both driven by automation rules whose action is "Fire the Touch Portal event" (§12a). Re-import the `.tpp` to get them; the settings page already flags an out-of-date plugin.
 - **Not verified yet:** everything against a real Touch Portal, in particular importing the `.tpp`, whether events with an empty `valueChoices` list show up as intended, local states, `parentCategory`, and per-instance list updates.
 
 ---
@@ -395,6 +396,21 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - **Reply box:** sends through Streamer.bot to all live platforms, Twitch or YouTube.
 - **Optional notifications:** sound ping and/or Windows desktop notifications above a threshold.
 - **Compact tablet layout** when LAN dashboard access is on.
+
+**As built (Phase 7):**
+- **Notifications** (`web/src/notify.ts`, `components/NotificationBell.tsx`, settings section *Notifications*). Personal only: they play in the dashboard tab and never reach OBS or the stream. The section picks the events (subs, gift subs, cheers, raids, memberships and Super Chats on by default; follows, redemptions and going live or offline off), minimums for cheers, gifts, raids and Super Chats, a chime with a volume, and Windows notifications through the browser's Notification API. A bell in the top bar turns notifications on **per device** (browser `localStorage`, off until clicked), so the tablet and the PC can differ; turning it on plays the chime (which also unlocks audio) and asks for notification permission. Only live `event` messages ping, never the history in the `hello` snapshot, and anything the feed rules hide (§13.7: hidden kinds, thresholds, ignored users, bots) never pings. The chime is generated with Web Audio (no sound file) and plays at most once per 1.5 s, so a gift bomb chimes once. Desktop notifications show only when the dashboard isn't the focused window, and browsers only allow them in a secure context: on this PC (`localhost`) yes, over the LAN (`http://192.168…`) only the chime works.
+- **Tablet layout:** on by default when the dashboard is opened from another device (any host other than `localhost`, `127.0.0.1`, `[::1]`), and switchable per device with the tablet button in the top bar. Bigger touch targets (44 px buttons, larger scene buttons and switches), no fake-event panel or footer. Width rules apply to every layout: a 300 px side column up to 1280 px; below 960 px the feed stacks above the side cards (two-column grid), the nav wraps and the settings sections become a wrapping row. LAN access rules (`access.py`) are unchanged.
+
+### 12a. Automation rules (Phase 7)
+
+"When this happens, do that", for things that should happen without a button press. Code: `automations/rules.py` (the rule model and matching, pure) and `automations/engine.py` (running them); UI under Settings, Automations.
+
+- **Storage:** the `automations` settings section: a master switch (`enabled`) and `rules`, a list of at most 100 rules. Settings export and import include them. No migration was needed.
+- **A rule:** name, on/off, **trigger**, filters, one **action**, and a **cooldown** (seconds, default 30). Triggers: follow; new sub or resub; gift subs; cheer; raid; channel point redemption; new YouTube member; gifted memberships; Super Chat or Super Sticker; a platform went live; a platform went offline. Filters: platform (any, Twitch, YouTube including vertical), a minimum amount where it means something (gift count, bits, raid viewers, Super Chat amount in its own currency), and a reward name for redemptions (any case).
+- **Actions:** switch OBS scene; show, hide or toggle a source; mute, unmute or toggle an audio source (empty: the mic); start, stop or toggle recording; save the replay buffer; run a Streamer.bot action (arguments `source=automation`, `rule`, `trigger`, `user`, `amount`, `platform`, `reward`); fire the Touch Portal event *Automation rule fired*; mark a timestamp; send chat as the bot. Starting or stopping the stream is deliberately not an action. Marker labels and chat messages fill in `{user}`, `{amount}`, `{platform}` and `{reward}`.
+- **Chat safety:** there are no rules until you make one, so nothing is sent by default. Chat is its own action you have to pick (the UI asks before saving it, and before testing it), needs a cooldown of at least 10 s, is skipped for dashboard fake events (they carry `payload.fake`), and chat messages are never a trigger, so a rule can't answer its own message.
+- **Running:** the bus handler only matches rules and starts each action as a background task with a 15 s timeout, so a slow OBS or Streamer.bot never holds up the feed. Cooldowns are per rule, in memory, and start when the rule fires; events during a cooldown are skipped. "Went live" and "went offline" fire on real changes only, not when a platform re-confirms after a restart. The last 50 runs (rule, user, result) are kept in memory, sent as `automation.run` notices and shown under *Recent runs*.
+- **REST** (same access rules as settings): `GET /api/automations` (master switch, rules, recent runs, trigger and action lists), `POST /api/automations` (create; a new id is assigned), `PUT /api/automations/{id}` (change any fields), `DELETE /api/automations/{id}`, `POST /api/automations/{id}/test` (run the action once now with made-up details, ignoring the switches and the cooldown). Validation errors come back as `{"errors": {...}}` with status 422.
 
 ### Session timeline
 - Same merged view as the feed, for any past session.
@@ -495,12 +511,13 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
   - highlight color
   - pin to top
 - combine gift subs
-- notifications: sound (volume, minimum level), Windows notifications
+- notifications: sound (volume, minimum level), Windows notifications (built as its own section, *Notifications*; see §12)
 - feed history length
 
 **8. Data**
 - database location and size
 - retention (keep forever, or N days)
+- **As built (Phase 7):** backups list with **Restore**, **Open backups folder**, and a pending-restore notice with Restart now and Cancel (see §15)
 - backup now and automatic backup schedule
 - default export format and time display
 
@@ -508,7 +525,7 @@ offline ──(Twitch stream.online | YouTube broadcast found)──► live ─
 - bind address and port (restart required)
 - **LAN dashboard access** (off by default): LAN URL, QR code access token, Regenerate token
 - session resume window after a restart (minutes)
-- start with Windows, open dashboard on start
+- start with Windows (built in Phase 7, see §15), open dashboard on start
 - log level, open logs folder, log viewer
 
 ### Settings API
@@ -546,6 +563,16 @@ live_state(platform PRIMARY KEY, since, heartbeat_at)
 - **Testing tools:** a fake-event button on the dashboard, the Twitch CLI mock EventSub server, and recorded YouTube fixtures.
 - Structured, rotating logs.
 
+**Retention and backups (as built through Phase 7, `maintenance.py`):**
+- An hourly check applies retention and the automatic backup. Retention (Data settings, off by default) deletes chat, events and transcript segments older than N days, and sessions that ended before then; it also runs as soon as the setting changes, and from *Apply retention now*. Transcript text files are left alone; they're your files.
+- Backups use `VACUUM INTO` on a separate connection (see `db.py`), daily or weekly (default weekly), plus *Back up now*. Only the newest *backups to keep* (default 8) `stream-hub-*.db` files are kept; other files in the folder are left alone.
+- **Restore:** `POST /api/data/restore {name}` checks the backup (SQLite `quick_check` and Stream Hub's tables) and writes `restore-pending.json` in the data folder. The next start applies it before the database opens: the current database is saved as `backups/before-restore.db` (not counted as a backup and not pruned), then the backup is copied in place. A restore replaces everything, settings included. One attempt per request: a missing or damaged backup is skipped and reported on the Data page. The backup a restore is waiting for is never pruned. `DELETE /api/data/restore` cancels. `POST /api/data/backups/open` opens the folder in Explorer. Restore, cancel and opening the folder only work on this PC.
+
+**Start with Windows (Phase 7, `startup.py`):**
+- A switch under Settings, Server and access writes the value `StreamHub` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (no admin rights). The command is the project's own `pythonw.exe` (no console window; `python.exe` if there's no `pythonw.exe`), `-m stream_hub --config "<full path of stream-hub.toml>"`, because Windows starts it from another folder. `--config` is a new command-line option. Under `pythonw.exe` logs go only to the log file. Whether the browser opens still follows *Open dashboard on start*.
+- The page shows when the entry points at another copy or folder (for example after moving the project) and offers to point it at this one. It can also be turned off in Windows Settings, Apps, Startup.
+- `GET /api/startup`, `PUT /api/startup {enabled}` (this PC only). The registry sits behind the `StartupEntry` interface; tests use an in-memory one, and an autouse fixture makes the real registry class refuse to run.
+
 ---
 
 ## 16. Project layout
@@ -564,7 +591,8 @@ stream-hub/
                    segmenter.py  engine.py  gpu.py  pipeline.py  probe.py  fakes.py
     timeline.py                 # timeline filters, time display, exports
     api/        routes.py  ws.py  settings.py  timeline.py
-    automations/ rules.py
+    automations/ rules.py  engine.py
+    startup.py  maintenance.py
     static/                     # built frontend
   web/                          # React + Vite
     src/pages/  Dashboard  Timeline  Settings  Wizard
@@ -585,7 +613,9 @@ stream-hub/
 | **4. OBS** | Connector, controls, stats, mic meter, OBS settings | Scene and mute control work, and stats warnings appear. **Built; tested against a fake obs-websocket server, awaiting a check against real OBS.** |
 | **5. Touch Portal** | Plugin, actions, states, events, `.tpp` builder, settings | Tablet buttons control OBS and Streamer.bot, and states update. **Built; tested against a fake Touch Portal server, awaiting a check against real Touch Portal.** |
 | **6. YouTube** ✅ built, not yet checked on a real channel | OAuth, broadcast watcher, chat, member and Super Chat events, per-platform live state, quota tracking | Simulcast and single-platform streams both work correctly |
-| **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use |
+| **7. Polish** | Notifications, tablet layout, automation rules (OBS, Touch Portal, Streamer.bot triggers), retention and backups, start with Windows | Ready for daily use. **Built; tested against fakes, awaiting a check in daily use (see below).** |
+
+**Phase 7 status:** built and covered by tests against fake OBS, Streamer.bot and Touch Portal servers, an in-memory Windows startup entry and temporary data folders. The frontend parts (notifications, tablet layout, rule editor) are type-checked and were looked at in a browser on this PC at desktop and tablet sizes, but have no automated tests. **Not verified yet:** the Run key starting Stream Hub at a real Windows sign-in (and running under `pythonw.exe` without a console); browser notification permission and Windows notifications in a real browser; the chime on a real tablet over the LAN (browsers need a tap first, which the bell provides); automation actions against real OBS, Streamer.bot and Touch Portal (including the new Touch Portal event); restoring a large real database.
 
 **Phase 3 status:** built, and tested with fake audio, a fake VAD and a fake speech engine. Not yet checked with a real microphone and NVIDIA GPU. Optional mic recording and re-transcription were left out.
 

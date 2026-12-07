@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -255,7 +256,7 @@ async def test_subscriber_count(env: Env):
     env.recheck()
     await until(lambda: env.yt.subscribers == 1000)
     env.google.subscribers = 1012
-    env.yt._subs_checked = 0.0
+    env.yt._subs_checked = -math.inf  # monotonic() starts at boot, so 0.0 can still look recent
     env.recheck()
     await until(lambda: env.yt.subscribers == 1012)
     info = await env.yt.info()

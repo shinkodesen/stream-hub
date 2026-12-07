@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
+import { AutomationsPanel } from '../components/AutomationsPanel'
 import { FieldInput } from '../components/FieldInput'
 import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
@@ -541,6 +542,7 @@ export function Settings({
                   </>
                 )}
                 {section.id === 'data' && <DataPanel />}
+                {section.id === 'automations' && <AutomationsPanel key={`auto-${formKey}`} obs={obs} />}
                 {section.id === 'platforms' && <YouTubeQuotaPanel key={`ytq-${formKey}`} />}
                 {section.id === 'transcription' && <TranscriptPanel key={`tr-${formKey}`} />}
               </>

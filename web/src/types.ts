@@ -328,3 +328,44 @@ export const EMPTY_OBS: ObsState = {
   stats: null,
   warnings: [],
 }
+
+export interface AutomationRule {
+  id: string
+  name: string
+  enabled: boolean
+  trigger: string
+  platform: 'any' | 'twitch' | 'youtube'
+  min_amount: number
+  reward: string
+  action: string
+  target: string
+  scene: string
+  mode: 'toggle' | 'on' | 'off'
+  message: string
+  chat_target: 'live' | 'twitch' | 'youtube'
+  cooldown_seconds: number
+}
+
+export interface AutomationRun {
+  rule_id: string
+  rule: string
+  trigger: string
+  action: string
+  user: string
+  platform: string
+  ts: string
+  ok: boolean
+  detail: string
+  test: boolean
+}
+
+export interface AutomationsInfo {
+  enabled: boolean
+  rules: AutomationRule[]
+  history: AutomationRun[]
+  triggers: { id: string; label: string; amount_label: string | null }[]
+  actions: { id: string; label: string }[]
+  template_fields: string[]
+  min_chat_cooldown: number
+  max_rules: number
+}

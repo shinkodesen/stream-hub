@@ -257,3 +257,14 @@ a { color: var(--accent); }
 .obs-stats { margin: 8px 0 0; }
 /* Phase 7 */
 .banner-inline { border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.rule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rule-list > li { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; flex-wrap: wrap; }
+.rule-list > li.rule-off { opacity: 0.6; }
+.rule-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.rule-text .tag { align-self: flex-start; }
+.rule-editor { display: grid; gap: 10px; width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; background: var(--surface-2); }
+.rule-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rule-field { display: grid; gap: 4px; }
+.rule-field > span:first-child { font-weight: 600; font-size: 12px; }
+.rule-field .input { min-width: 0; width: 100%; }
+.rule-editor .form-actions { border-top: none; padding-top: 4px; }

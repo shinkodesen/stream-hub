@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
-import { DEFAULT_CHAT_PREFS, EMPTY_OBS } from './types'
-import type { ChatPrefs, ConnectorStatus, HubEvent, LiveState, ObsMeter, ObsState, ReplyTarget, Snapshot, YouTubeInfo, YouTubeQuota } from './types'
+import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_CHAT_PREFS, DEFAULT_NOTIFY_PREFS, EMPTY_OBS } from './types'
+import type { ChatPrefs, NotifyPrefs, ConnectorStatus, HubEvent, LiveState, ObsMeter, ObsState, ReplyTarget, Snapshot, YouTubeInfo, YouTubeQuota } from './types'
 
 export interface HubState {
   connected: boolean
@@ -12,6 +12,7 @@ export interface HubState {
   restartRequired: string[]
   wizardCompleted: boolean
   chatPrefs: ChatPrefs
+  notifyPrefs: NotifyPrefs
   replyDefault: ReplyTarget
   /** Start time of the phrase being transcribed, or null. */
   transcribingSince: string | null
@@ -30,6 +31,7 @@ const initial: HubState = {
   restartRequired: [],
   wizardCompleted: true,
   chatPrefs: DEFAULT_CHAT_PREFS,
+  notifyPrefs: DEFAULT_NOTIFY_PREFS,
   replyDefault: 'live',
   transcribing: false,
   transcribingSince: null,
@@ -71,6 +73,7 @@ function reduce(state: HubState, msg: Message): HubState {
         restartRequired: msg.data.restart_required,
         wizardCompleted: msg.data.wizard_completed,
         chatPrefs: { ...DEFAULT_CHAT_PREFS, ...msg.data.chat_prefs },
+        notifyPrefs: { ...DEFAULT_NOTIFY_PREFS, ...msg.data.notify_prefs },
         replyDefault: msg.data.reply_default ?? 'live',
         transcribing: Boolean(msg.data.transcribing),
         transcribingSince: null,
@@ -101,6 +104,10 @@ function reduce(state: HubState, msg: Message): HubState {
           msg.data.section === 'wizard' ? Boolean(msg.data.values.completed) : state.wizardCompleted,
         chatPrefs:
           msg.data.section === 'chat' ? { ...DEFAULT_CHAT_PREFS, ...(msg.data.values as Partial<ChatPrefs>) } : state.chatPrefs,
+        notifyPrefs:
+          msg.data.section === 'notifications'
+            ? { ...DEFAULT_NOTIFY_PREFS, ...(msg.data.values as Partial<NotifyPrefs>) }
+            : state.notifyPrefs,
         replyDefault:
           msg.data.section === 'streamerbot'
             ? ((msg.data.values.default_reply_target as ReplyTarget) ?? state.replyDefault)
@@ -109,6 +116,21 @@ function reduce(state: HubState, msg: Message): HubState {
     default:
       return state
   }
+}
+
+// Live events (not the history in the hello snapshot), for notifications.
+const eventListeners = new Set<(e: HubEvent) => void>()
+
+export function useLiveEvents(fn: (e: HubEvent) => void): void {
+  const ref = useRef(fn)
+  ref.current = fn
+  useEffect(() => {
+    const listener = (e: HubEvent) => ref.current(e)
+    eventListeners.add(listener)
+    return () => {
+      eventListeners.delete(listener)
+    }
+  }, [])
 }
 
 // The mic meter bypasses HubState so it doesn't re-render the whole dashboard.
@@ -161,6 +183,7 @@ export function useHub(): HubState {
           return
         }
         setState((s) => reduce(s, msg))
+        if (msg.type === 'event') eventListeners.forEach((fn) => fn(msg.data))
       }
       ws.onclose = () => {
         setState((s) => ({ ...s, connected: false }))

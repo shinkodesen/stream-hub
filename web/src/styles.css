@@ -268,3 +268,6 @@ a { color: var(--accent); }
 .rule-field > span:first-child { font-weight: 600; font-size: 12px; }
 .rule-field .input { min-width: 0; width: 100%; }
 .rule-editor .form-actions { border-top: none; padding-top: 4px; }
+.bell { background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 4px 8px; font-size: 16px; cursor: pointer; opacity: 0.6; }
+.bell:hover { border-color: var(--border); opacity: 1; }
+.bell-on { opacity: 1; }

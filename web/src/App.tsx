@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { NotificationBell } from './components/NotificationBell'
 import { Dashboard } from './pages/Dashboard'
 import { Settings } from './pages/Settings'
 import { Timeline } from './pages/Timeline'
@@ -78,6 +79,7 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        <NotificationBell hub={hub} />
         <span className={`conn ${hub.connected ? 'conn-on' : 'conn-off'}`}>
           <span className={`dot ${hub.connected ? 'dot-connected' : 'dot-error'}`} aria-hidden />
           {hub.connected ? 'Connected' : hub.ready ? 'Reconnecting…' : 'Connecting…'}

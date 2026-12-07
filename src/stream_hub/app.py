@@ -174,6 +174,7 @@ class Hub:
             "restart_required": self.settings.restart_required(),
             "wizard_completed": self.settings.wizard.completed,
             "chat_prefs": self.settings.chat.model_dump(),
+            "notify_prefs": self.settings.notifications.model_dump(),
             "reply_default": self.settings.streamerbot.default_reply_target,
             "transcribing": self.transcription.processing,
             "youtube": await self.youtube.info(),

@@ -161,6 +161,7 @@ export interface Snapshot {
   restart_required: string[]
   wizard_completed: boolean
   chat_prefs: ChatPrefs
+  notify_prefs?: NotifyPrefs
   reply_default: ReplyTarget
   /** A phrase is being transcribed right now. */
   transcribing?: boolean
@@ -368,4 +369,42 @@ export interface AutomationsInfo {
   template_fields: string[]
   min_chat_cooldown: number
   max_rules: number
+}
+
+export interface NotifyPrefs {
+  sound: boolean
+  sound_volume: number
+  desktop: boolean
+  notify_follows: boolean
+  notify_subs: boolean
+  notify_gift_subs: boolean
+  notify_cheers: boolean
+  notify_raids: boolean
+  notify_redemptions: boolean
+  notify_memberships: boolean
+  notify_superchats: boolean
+  notify_live: boolean
+  min_cheer_bits: number
+  min_gift_count: number
+  min_raid_viewers: number
+  min_superchat_amount: number
+}
+
+export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
+  sound: true,
+  sound_volume: 60,
+  desktop: true,
+  notify_follows: false,
+  notify_subs: true,
+  notify_gift_subs: true,
+  notify_cheers: true,
+  notify_raids: true,
+  notify_redemptions: false,
+  notify_memberships: true,
+  notify_superchats: true,
+  notify_live: false,
+  min_cheer_bits: 0,
+  min_gift_count: 1,
+  min_raid_viewers: 0,
+  min_superchat_amount: 0,
 }

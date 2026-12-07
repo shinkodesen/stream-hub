@@ -20,6 +20,7 @@ from .models import (
     PlatformsSettings,
     StreamerbotSettings,
     DataSettings,
+    NotificationSettings,
     SectionModel,
     SectionSpec,
     ServerSettings,
@@ -118,6 +119,10 @@ class SettingsService:
     @property
     def transcription(self) -> TranscriptionSettings:
         return self._typed("transcription", TranscriptionSettings)
+
+    @property
+    def notifications(self) -> NotificationSettings:
+        return self._typed("notifications", NotificationSettings)
 
     @property
     def automations(self) -> AutomationsSettings:

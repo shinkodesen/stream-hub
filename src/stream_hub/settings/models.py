@@ -450,6 +450,52 @@ class ChatSettings(SectionModel):
     )
 
 
+class NotificationSettings(SectionModel):
+    sound: bool = Field(
+        True,
+        title="Play a sound",
+        description="A short chime in the dashboard tab. Only you hear it; nothing goes on stream.",
+        json_schema_extra=_meta(),
+    )
+    sound_volume: int = Field(60, ge=0, le=100, title="Sound volume (%)", json_schema_extra=_meta())
+    desktop: bool = Field(
+        True,
+        title="Show Windows notifications",
+        description=(
+            "Through your browser, when the dashboard isn't the window in front. The browser asks for permission "
+            "the first time. Works on this PC; over the LAN browsers only allow sounds."
+        ),
+        json_schema_extra=_meta(),
+    )
+    notify_follows: bool = Field(False, title="Follows", json_schema_extra=_meta())
+    notify_subs: bool = Field(True, title="Subs and resubs", json_schema_extra=_meta())
+    notify_gift_subs: bool = Field(True, title="Gift subs", json_schema_extra=_meta())
+    notify_cheers: bool = Field(True, title="Cheers", json_schema_extra=_meta())
+    notify_raids: bool = Field(True, title="Raids", json_schema_extra=_meta())
+    notify_redemptions: bool = Field(False, title="Channel point redemptions", json_schema_extra=_meta())
+    notify_memberships: bool = Field(
+        True, title="YouTube memberships", description="New members, milestones and gifted memberships.",
+        json_schema_extra=_meta(),
+    )
+    notify_superchats: bool = Field(True, title="Super Chats and Super Stickers", json_schema_extra=_meta())
+    notify_live: bool = Field(False, title="Going live or offline", json_schema_extra=_meta())
+    min_cheer_bits: int = Field(
+        0, ge=0, le=1_000_000, title="Cheers from (bits)", description="0 notifies for every cheer.",
+        json_schema_extra=_meta(),
+    )
+    min_gift_count: int = Field(
+        1, ge=1, le=1000, title="Gifts from (subs or memberships)", json_schema_extra=_meta(),
+    )
+    min_raid_viewers: int = Field(
+        0, ge=0, le=1_000_000, title="Raids from (viewers)", description="0 notifies for every raid.",
+        json_schema_extra=_meta(),
+    )
+    min_superchat_amount: float = Field(
+        0, ge=0, le=1_000_000, title="Super Chats from (amount)",
+        description="In the Super Chat's own currency. 0 notifies for every Super Chat.", json_schema_extra=_meta(),
+    )
+
+
 TRANSCRIPTION_MODELS = ("large-v3-turbo", "large-v3", "distil-large-v3")
 
 
@@ -632,6 +678,13 @@ SECTIONS: list[SectionSpec] = [
         description="Outgoing chat through your bot account.",
     ),
     SectionSpec("chat", "Chat feed", 2, ChatSettings, description="Bot messages and which events show in the feed."),
+    SectionSpec(
+        "notifications", "Notifications", 7, NotificationSettings,
+        description=(
+            "A sound or Windows notification for the events you pick, on the devices where you turn them on with "
+            "the bell at the top. Events hidden from the feed don't notify."
+        ),
+    ),
     SectionSpec("obs", "OBS", 4, ObsSettings, description="obs-websocket connection, mic source and stats warnings."),
     SectionSpec(
         "touchportal", "Touch Portal", 5, TouchPortalSettings,

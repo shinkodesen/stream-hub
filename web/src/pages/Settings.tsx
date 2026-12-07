@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
+import { AutomationsPanel } from '../components/AutomationsPanel'
 import { FieldInput } from '../components/FieldInput'
+import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
+import { TranscriptionSetup } from '../components/TranscriptionSetup'
+import { YouTubePanel, YouTubeQuotaPanel } from '../components/YouTubePanel'
+import { TouchPortalPanel } from '../components/TouchPortalPanel'
 import { formatBytes, formatDateTime } from '../format'
-import type { ApplyMode, ConnectorStatus, SectionDesc, SectionDetail, SettingValue } from '../types'
+import type { ApplyMode, ConnectorStatus, ObsState, SectionDesc, SectionDetail, SettingValue } from '../types'
+import { EMPTY_OBS } from '../types'
 
 const APPLY_LABELS: Record<ApplyMode, string> = {
   live: 'Live',
@@ -164,6 +170,66 @@ function LanPanel() {
   )
 }
 
+interface StartupInfo {
+  supported: boolean
+  enabled: boolean
+  up_to_date: boolean | null
+  command: string | null
+  expected_command: string
+  error: string | null
+}
+
+function StartupPanel() {
+  const [info, setInfo] = useState<StartupInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api<StartupInfo>('/api/startup').then(setInfo, (e: Error) => setError(e.message))
+  }, [])
+
+  const set = async (enabled: boolean) => {
+    setError(null)
+    try {
+      setInfo(await api<StartupInfo>('/api/startup', { method: 'PUT', body: { enabled } }))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="subpanel">
+      <h3>Start with Windows</h3>
+      {info && !info.supported ? (
+        <p className="muted small">Only available on Windows.</p>
+      ) : info ? (
+        <>
+          <label className="toggle">
+            <input type="checkbox" checked={info.enabled} onChange={(e) => void set(e.target.checked)} />
+            <span className="toggle-track" aria-hidden />
+            <span className="toggle-text">
+              {info.enabled ? 'Stream Hub starts when you sign in to Windows' : 'Off: start Stream Hub yourself'}
+            </span>
+          </label>
+          <p className="field-desc" style={{ marginTop: 8 }}>
+            Adds Stream Hub to your Windows startup apps (no admin needed). It starts in the background without a
+            console window; "Open dashboard on start" above decides whether the browser opens too. You can also turn
+            it off in Windows Settings, Apps, Startup.
+          </p>
+          {info.enabled && info.up_to_date === false && (
+            <p className="warn small">
+              The startup entry points at a different copy or folder of Stream Hub.{' '}
+              <button type="button" className="btn btn-small" onClick={() => void set(true)}>
+                Point it at this one
+              </button>
+            </p>
+          )}
+          {info.error && <p className="error small">{info.error}</p>}
+        </>
+      ) : null}
+      {error && <p className="error small">{error}</p>}
+    </div>
+  )
+}
+
 function LogsPanel() {
   const [lines, setLines] = useState<string[] | null>(null)
   const preRef = useRef<HTMLPreElement>(null)
@@ -219,20 +285,76 @@ interface DataInfo {
   db_size: number
   backup_dir: string
   backups: { name: string; size: number; created_at: string }[]
+  pending_restore: { name: string; requested_at: string } | null
+  restored: { name: string; ok: boolean; detail?: string; before?: string | null } | null
 }
 
 function DataPanel() {
   const [info, setInfo] = useState<DataInfo | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const load = () => api<DataInfo>('/api/data').then(setInfo)
   useEffect(() => {
     void load()
   }, [])
   if (!info) return null
 
+  const run = async (fn: () => Promise<void>) => {
+    setNotice(null)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await load()
+  }
+
+  const restore = (name: string, created: string) =>
+    run(async () => {
+      if (
+        !confirm(
+          `Restore the backup from ${formatDateTime(created)}?
+
+Everything saved since then (chat, events, ` +
+            'transcripts, sessions and settings) is replaced when Stream Hub restarts. The current database is ' +
+            'kept as before-restore.db in the backups folder.',
+        )
+      )
+        return
+      await api('/api/data/restore', { body: { name } })
+    })
+
+  const backups = showAll ? info.backups : info.backups.slice(0, 5)
+
   return (
     <div className="subpanel">
       <h3>Database</h3>
+      {info.restored && (
+        <p className={`${info.restored.ok ? 'notice' : 'error'} small`}>
+          {info.restored.ok
+            ? `Restored from ${info.restored.name} when Stream Hub started. The database from before is in the backups folder as ${info.restored.before ?? 'before-restore.db'}.`
+            : `The restore didn't happen: ${info.restored.detail ?? 'unknown problem'}. Nothing was changed.`}
+        </p>
+      )}
+      {info.pending_restore && (
+        <div className="banner banner-warn banner-inline" role="status">
+          <span>
+            {info.pending_restore.name} will be restored when Stream Hub restarts.
+          </span>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => void api('/api/restart', { method: 'POST' }).catch((e: Error) => setError(e.message))}
+          >
+            Restart now
+          </button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => void run(() => api('/api/data/restore', { method: 'DELETE' }).then(() => undefined))}>
+            Cancel
+          </button>
+        </div>
+      )}
       <dl className="kv">
         <dt>Location</dt>
         <dd><code>{info.db_path}</code></dd>
@@ -247,28 +369,70 @@ function DataPanel() {
         <button
           type="button"
           className="btn btn-small"
-          onClick={async () => {
-            const r = await api<{ name: string }>('/api/data/backup', { method: 'POST' })
-            setNotice(`Backed up to ${r.name}`)
-            await load()
-          }}
+          onClick={() =>
+            void run(async () => {
+              const r = await api<{ name: string }>('/api/data/backup', { method: 'POST' })
+              setNotice(`Backed up to ${r.name}`)
+            })
+          }
         >
           Back up now
+        </button>
+        <button type="button" className="btn btn-small" onClick={() => void run(() => api('/api/data/backups/open', { method: 'POST' }).then(() => undefined))}>
+          Open backups folder
         </button>
         <button
           type="button"
           className="btn btn-small"
-          onClick={async () => {
-            const r = await api<{ removed: Record<string, number> }>('/api/data/purge', { method: 'POST' })
-            const total = Object.values(r.removed).reduce((a, b) => a + b, 0)
-            setNotice(Object.keys(r.removed).length ? `Removed ${total} old rows` : 'Retention is off, so nothing was removed')
-            await load()
-          }}
+          onClick={() =>
+            void run(async () => {
+              const r = await api<{ removed: Record<string, number> }>('/api/data/purge', { method: 'POST' })
+              const total = Object.values(r.removed).reduce((a, b) => a + b, 0)
+              setNotice(Object.keys(r.removed).length ? `Removed ${total} old rows` : 'Retention is off, so nothing was removed')
+            })
+          }
         >
           Apply retention now
         </button>
       </div>
       {notice && <p className="notice small">{notice}</p>}
+      {error && <p className="error small">{error}</p>}
+      {info.backups.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 16 }}>Backups</h3>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Made</th>
+                <th className="num">Size</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {backups.map((b) => (
+                <tr key={b.name}>
+                  <td title={b.name}>{formatDateTime(b.created_at)}</td>
+                  <td className="num">{formatBytes(b.size)}</td>
+                  <td className="num">
+                    {info.pending_restore?.name === b.name ? (
+                      <span className="warn small">Restores on restart</span>
+                    ) : (
+                      <button type="button" className="btn btn-small" onClick={() => void restore(b.name, b.created_at)}>
+                        Restore
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {info.backups.length > 5 && (
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Show fewer' : `Show all ${info.backups.length}`}
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -277,10 +441,12 @@ export function Settings({
   restartRequired,
   statuses,
   onRunWizard,
+  obs = EMPTY_OBS,
 }: {
   restartRequired: string[]
   statuses: Record<string, ConnectorStatus>
   onRunWizard: () => void
+  obs?: ObsState
 }) {
   const [sections, setSections] = useState<SectionDesc[]>([])
   const [selected, setSelected] = useState<string>(() => sessionStorage.getItem('settingsSection') ?? 'server')
@@ -357,18 +523,27 @@ export function Settings({
             <h2>{section.title}</h2>
             <p className="muted">{section.description}</p>
             {section.id === 'accounts' ? (
-              <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
+              <>
+                <AccountsPanel key={`acc-${formKey}`} status={statuses.twitch} />
+                <YouTubePanel key={`yt-${formKey}`} status={statuses.youtube} />
+              </>
             ) : section.available ? (
               <>
+                {section.id === 'transcription' && <TranscriptionSetup key={`ts-${formKey}`} status={statuses.transcription} />}
                 <SectionForm key={`${section.id}-${formKey}`} sectionId={section.id} restartRequired={restartRequired} />
                 {section.id === 'streamerbot' && <StreamerbotPanel status={statuses.streamerbot} />}
+                {section.id === 'obs' && <ObsPanel status={statuses.obs} obs={obs} />}
+                {section.id === 'touchportal' && <TouchPortalPanel status={statuses.touchportal} />}
                 {section.id === 'server' && (
                   <>
                     <LanPanel key={`lan-${restartRequired.join()}`} />
+                    <StartupPanel />
                     <LogsPanel />
                   </>
                 )}
                 {section.id === 'data' && <DataPanel />}
+                {section.id === 'automations' && <AutomationsPanel key={`auto-${formKey}`} obs={obs} />}
+                {section.id === 'platforms' && <YouTubeQuotaPanel key={`ytq-${formKey}`} />}
                 {section.id === 'transcription' && <TranscriptPanel key={`tr-${formKey}`} />}
               </>
             ) : (

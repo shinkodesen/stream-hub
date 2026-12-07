@@ -5,7 +5,7 @@ import { SecretField } from './SecretField'
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 
-function CopyRow({ text }: { text: string }) {
+export function CopyRow({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="copy-row">

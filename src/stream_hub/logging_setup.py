@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections import deque
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -24,10 +25,11 @@ def setup_logging(log_dir: Path, level: str = "INFO") -> None:
             log_dir / LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"
         )
         file_handler.setFormatter(formatter)
-        console = logging.StreamHandler()
-        console.setFormatter(formatter)
         root.addHandler(file_handler)
-        root.addHandler(console)
+        if sys.stderr is not None:  # pythonw.exe (Start with Windows) has no console
+            console = logging.StreamHandler()
+            console.setFormatter(formatter)
+            root.addHandler(console)
         # Access logs are noise for a local dashboard.
         logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
         _configured = True

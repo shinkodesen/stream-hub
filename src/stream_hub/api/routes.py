@@ -13,8 +13,10 @@ from .. import __version__
 from ..access import is_loopback, lan_urls
 from ..fake import FAKE_KINDS, make_fake
 from ..logging_setup import tail
+from ..maintenance import RestoreError
 from ..secret_store import KNOWN_SECRETS, secret_status
 from ..settings import SettingsError
+from ..startup import StartupError
 
 if TYPE_CHECKING:
     from ..app import Hub
@@ -93,6 +95,25 @@ async def open_transcripts(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
 async def restart(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     hub.request_restart()
     return {"ok": True}
+
+
+# ----- start with Windows ------------------------------------------------------
+
+
+@router.get("/startup")
+async def startup_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    return hub.startup.info()
+
+
+@router.put("/startup", dependencies=[Depends(require_local)])
+async def set_startup(enabled: bool = Body(..., embed=True), hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    """Add Stream Hub to (or remove it from) the programs Windows starts when you sign in."""
+    if enabled and not hub.startup.entry.supported:
+        raise HTTPException(409, "Starting with the computer is only available on Windows")
+    try:
+        return hub.startup.set_enabled(enabled)
+    except StartupError as exc:
+        raise HTTPException(500, str(exc)) from None
 
 
 # ----- settings --------------------------------------------------------------
@@ -220,6 +241,8 @@ async def data_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
         "data_dir": str(hub.bootstrap.data_dir),
         "backup_dir": str(hub.maintenance.backup_dir),
         "backups": hub.maintenance.list_backups(),
+        "pending_restore": hub.maintenance.pending_restore(),
+        "restored": hub.maintenance.restored,
     }
 
 
@@ -227,6 +250,32 @@ async def data_info(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
 async def backup_now(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     path = await hub.maintenance.backup_now()
     return {"name": path.name, "backups": hub.maintenance.list_backups()}
+
+
+@router.post("/data/backups/open", dependencies=[Depends(require_local)])
+async def open_backups(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    folder = hub.maintenance.backup_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(folder)  # noqa: S606 - opens Explorer on the local machine
+        return {"ok": True}
+    return {"ok": False, "path": str(folder)}
+
+
+@router.post("/data/restore", dependencies=[Depends(require_local)])
+async def restore_backup(name: str = Body(..., embed=True), hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    """Replace the database with a backup at the next start (Restart now applies it)."""
+    try:
+        pending = await hub.maintenance.request_restore(name)
+    except RestoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"pending_restore": pending}
+
+
+@router.delete("/data/restore", dependencies=[Depends(require_local)])
+async def cancel_restore(hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    hub.maintenance.cancel_restore()
+    return {"pending_restore": None}
 
 
 @router.post("/data/purge")
@@ -266,5 +315,6 @@ async def fake_event(kind: str = Body(..., embed=True), hub: Hub = Depends(get_h
     if kind not in FAKE_KINDS:
         raise HTTPException(404, "Unknown fake event kind")
     event = make_fake(kind)
+    event.payload["fake"] = True  # automation rules never send chat for these
     await hub.bus.publish(event)
     return event.model_dump(mode="json")

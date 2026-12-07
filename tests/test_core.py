@@ -146,6 +146,26 @@ async def test_backup_is_a_readable_copy(tmp_path):
     await database.close()
 
 
+async def test_backup_during_an_open_write(tmp_path):
+    # A write that has executed but not yet committed must not break the backup.
+    import sqlite3
+
+    database = Database(tmp_path / "hub.db")
+    await database.open()
+    try:
+        await database.put_setting("server", {"port": 3001})
+        await database.conn.execute("INSERT INTO settings VALUES ('pending', '{}', '2026-01-01')")
+        assert database.conn.in_transaction
+        await database.backup_to(tmp_path / "copy.db")
+        with sqlite3.connect(tmp_path / "copy.db") as copy:
+            sections = {r[0] for r in copy.execute("SELECT section FROM settings")}
+        assert "server" in sections and "pending" not in sections  # only committed data
+        assert database.conn.in_transaction  # the write is untouched
+        await database.conn.commit()
+    finally:
+        await database.close()
+
+
 async def test_cancelled_backup_finishes_first(tmp_path):
     database = Database(tmp_path / "hub.db")
     await database.open()

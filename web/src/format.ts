@@ -51,6 +51,7 @@ export const EVENT_ICONS: Record<string, string> = {
   superchat: '💰',
   supersticker: '💰',
   stream_state: '📡',
+  marker: '📍',
 }
 
 export function describeEvent(e: HubEvent): string {
@@ -71,17 +72,19 @@ export function describeEvent(e: HubEvent): string {
     case 'redemption':
       return `redeemed ${p.reward}${p.cost ? ` (${p.cost})` : ''}`
     case 'member':
-      return `became a member${p.level ? ` (${p.level})` : ''}`
+      return `${p.upgrade ? 'upgraded their membership' : 'became a member'}${p.level ? ` (${p.level})` : ''}`
     case 'member_milestone':
-      return `member for ${p.months} months`
+      return `member for ${p.months} months${p.level ? ` (${p.level})` : ''}`
     case 'gift_members':
-      return `gifted ${p.count} membership${p.count === 1 ? '' : 's'}`
+      return `gifted ${p.count} membership${p.count === 1 ? '' : 's'}${p.level ? ` (${p.level})` : ''}`
     case 'superchat':
       return `Super Chat ${p.display ?? ''}`
     case 'supersticker':
-      return `Super Sticker ${p.display ?? ''}`
+      return `Super Sticker ${p.display ?? ''}${p.sticker ? `: ${p.sticker}` : ''}`
     case 'stream_state':
       return `${PLATFORM_LABELS[e.platform] ?? e.platform} went ${p.live ? 'live' : 'offline'}`
+    case 'marker':
+      return p.label ? `Marker: ${p.label}` : 'Marker'
     default:
       return e.kind
   }
@@ -127,6 +130,13 @@ export function isShown(e: HubEvent, rules: FeedRules): boolean {
       return p.show_raids && Number(e.payload.viewers ?? 0) >= p.min_raid_viewers
     case 'redemption':
       return p.show_redemptions
+    case 'member':
+    case 'member_milestone':
+    case 'gift_members':
+      return p.show_memberships
+    case 'superchat':
+    case 'supersticker':
+      return p.show_superchats && Number(e.payload.amount ?? 0) >= p.min_superchat_amount
     default:
       return true
   }
@@ -136,5 +146,9 @@ export function isPinnable(e: HubEvent, rules: FeedRules): boolean {
   const p = rules.prefs
   if (e.kind === 'raid') return p.pin_raids
   if (e.kind === 'gift_subs') return p.pin_gift_subs_at > 0 && Number(e.payload.count) >= p.pin_gift_subs_at
+  if (e.kind === 'gift_members') return p.pin_gift_members_at > 0 && Number(e.payload.count) >= p.pin_gift_members_at
+  if (e.kind === 'superchat' || e.kind === 'supersticker') {
+    return p.pin_superchats_at > 0 && Number(e.payload.amount ?? 0) >= p.pin_superchats_at
+  }
   return false
 }

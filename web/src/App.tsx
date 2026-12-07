@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { NotificationBell } from './components/NotificationBell'
 import { Dashboard } from './pages/Dashboard'
 import { Settings } from './pages/Settings'
 import { Timeline } from './pages/Timeline'
@@ -57,9 +58,25 @@ function RestartBanner({ fields, connected }: { fields: string[]; connected: boo
   )
 }
 
+type Layout = 'auto' | 'tablet' | 'desktop'
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** Tablet layout: on by default when the dashboard is opened from another device over the LAN. */
+function useTabletLayout(): [boolean, () => void] {
+  const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem('layout') as Layout | null) ?? 'auto')
+  const tablet = layout === 'tablet' || (layout === 'auto' && !LOCAL_HOSTS.has(location.hostname))
+  const toggle = () => {
+    const next: Layout = tablet ? 'desktop' : 'tablet'
+    localStorage.setItem('layout', next)
+    setLayout(next)
+  }
+  return [tablet, toggle]
+}
+
 export default function App() {
   const hub = useHub()
   const [route, go] = useRoute()
+  const [tablet, toggleTablet] = useTabletLayout()
 
   // Send first-time users to the wizard once, on load.
   useEffect(() => {
@@ -67,7 +84,7 @@ export default function App() {
   }, [hub.ready, hub.wizardCompleted])
 
   return (
-    <div className="app">
+    <div className={`app${tablet ? ' tablet' : ''}`}>
       <header className="topbar">
         <span className="brand">Stream Hub</span>
         <nav className="topnav">
@@ -78,6 +95,17 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        <button
+          type="button"
+          className={`bell${tablet ? ' bell-on' : ''}`}
+          aria-pressed={tablet}
+          aria-label="Tablet layout"
+          title={tablet ? 'Tablet layout: bigger buttons, no test tools. Click for the desktop layout.' : 'Switch to the tablet layout: bigger buttons for touch screens'}
+          onClick={toggleTablet}
+        >
+          <span aria-hidden>📱</span>
+        </button>
+        <NotificationBell hub={hub} />
         <span className={`conn ${hub.connected ? 'conn-on' : 'conn-off'}`}>
           <span className={`dot ${hub.connected ? 'dot-connected' : 'dot-error'}`} aria-hidden />
           {hub.connected ? 'Connected' : hub.ready ? 'Reconnecting…' : 'Connecting…'}
@@ -85,12 +113,12 @@ export default function App() {
       </header>
       <RestartBanner fields={hub.restartRequired} connected={hub.connected} />
       <main className="main">
-        {route === 'dashboard' && <Dashboard hub={hub} />}
+        {route === 'dashboard' && <Dashboard hub={hub} tablet={tablet} />}
         {route === 'timeline' && <Timeline />}
-        {route === 'settings' && <Settings restartRequired={hub.restartRequired} statuses={hub.status} onRunWizard={() => go('wizard')} />}
+        {route === 'settings' && <Settings restartRequired={hub.restartRequired} statuses={hub.status} onRunWizard={() => go('wizard')} obs={hub.obs} />}
         {route === 'wizard' && <Wizard hub={hub} onDone={() => go('dashboard')} />}
       </main>
-      {hub.version && <footer className="footer">Stream Hub {hub.version}</footer>}
+      {hub.version && !tablet && <footer className="footer">Stream Hub {hub.version}</footer>}
     </div>
   )
 }

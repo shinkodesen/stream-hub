@@ -103,11 +103,25 @@ SELECT * FROM (
     UNION ALL
     SELECT id, session_id, start_ts AS ts, 'hub' AS platform, 'transcript' AS kind,
            NULL AS user_json, payload_json
-      FROM transcript_segments WHERE hidden = 0
+      FROM transcript_segments
 )
 WHERE (:session_id IS NULL OR session_id = :session_id)
 ORDER BY ts DESC
 LIMIT :limit
+"""
+
+TIMELINE_QUERY = """
+SELECT * FROM (
+    SELECT id, ts, platform, 'chat' AS kind, user_json, payload_json
+      FROM chat_messages WHERE session_id = :session_id
+    UNION ALL
+    SELECT id, ts, platform, kind, user_json, payload_json
+      FROM events WHERE session_id = :session_id
+    UNION ALL
+    SELECT id, start_ts AS ts, 'hub' AS platform, 'transcript' AS kind, NULL AS user_json, payload_json
+      FROM transcript_segments WHERE session_id = :session_id
+)
+ORDER BY ts, id
 """
 
 _SESSION_START_COLUMNS = {
@@ -121,6 +135,7 @@ class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = path
         self._conn: aiosqlite.Connection | None = None
+        self._backup_lock = asyncio.Lock()  # backups share a temporary file name
 
     @property
     def conn(self) -> aiosqlite.Connection:
@@ -204,7 +219,11 @@ class Database:
         return cur.rowcount == 1
 
     async def feed(self, limit: int = 200, session_id: int | None = None) -> list[dict[str, Any]]:
-        """Merged chat + events + transcript, oldest first."""
+        """Merged chat + events + transcript, oldest first.
+
+        Includes low-confidence voice (payload ``hidden: true``); the dashboard
+        hides it unless asked to show it.
+        """
         async with self.conn.execute(FEED_QUERY, {"session_id": session_id, "limit": limit}) as cur:
             rows = await cur.fetchall()
         items = [
@@ -221,6 +240,46 @@ class Database:
         ]
         items.reverse()
         return items
+
+    async def timeline(self, session_id: int) -> list[dict[str, Any]]:
+        """Everything in a session (chat, events, all voice), oldest first."""
+        async with self.conn.execute(TIMELINE_QUERY, {"session_id": session_id}) as cur:
+            rows = await cur.fetchall()
+        return [
+            {
+                "id": r["id"],
+                "session_id": session_id,
+                "ts": r["ts"],
+                "platform": r["platform"],
+                "kind": r["kind"],
+                "user": json.loads(r["user_json"]) if r["user_json"] else None,
+                "payload": json.loads(r["payload_json"]),
+            }
+            for r in rows
+        ]
+    async def latest_event(self, kinds: list[str]) -> dict[str, Any] | None:
+        """The most recent stored event of any of these kinds (used to restore Touch Portal states)."""
+        if not kinds:
+            return None
+        marks = ",".join("?" * len(kinds))
+        async with self.conn.execute(
+            f"SELECT ts, platform, kind, user_name, payload_json FROM events WHERE kind IN ({marks}) "
+            "ORDER BY ts DESC LIMIT 1",
+            kinds,
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        return {**{k: row[k] for k in ("ts", "platform", "kind", "user_name")}, "payload": json.loads(row["payload_json"])}
+
+    async def session_event_totals(self, session_id: int) -> dict[str, dict[str, int]]:
+        """Per kind: how many events, and the sum of their `count` (gift bombs) for a session."""
+        async with self.conn.execute(
+            "SELECT kind, COUNT(*) AS n, COALESCE(SUM(CAST(json_extract(payload_json, '$.count') AS INTEGER)), 0) AS total "
+            "FROM events WHERE session_id = ? GROUP BY kind",
+            (session_id,),
+        ) as cur:
+            return {r["kind"]: {"events": r["n"], "count": r["total"]} for r in await cur.fetchall()}
 
     # ----- sessions ---------------------------------------------------------
 
@@ -317,6 +376,25 @@ class Database:
         )
         await self.conn.commit()
 
+    # ----- API quota -------------------------------------------------------
+
+    async def add_quota(self, date: str, platform: str, units: int) -> int:
+        """Add units to a day's usage and return the new total."""
+        await self.conn.execute(
+            "INSERT INTO quota_usage (date, platform, units) VALUES (?,?,?) "
+            "ON CONFLICT(date, platform) DO UPDATE SET units = units + excluded.units",
+            (date, platform, units),
+        )
+        await self.conn.commit()
+        return await self.get_quota(date, platform)
+
+    async def get_quota(self, date: str, platform: str) -> int:
+        async with self.conn.execute(
+            "SELECT units FROM quota_usage WHERE date = ? AND platform = ?", (date, platform)
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["units"]) if row else 0
+
     async def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
         async with self.conn.execute(
             """
@@ -369,7 +447,13 @@ class Database:
         Uses VACUUM INTO rather than SQLite's backup API: Python's backup()
         retries forever while either file is busy (a new file being scanned
         by antivirus is enough), which stalled the whole database. VACUUM INTO
-        runs on this connection, honours the busy timeout and fails cleanly.
+        honours the busy timeout and fails cleanly.
+
+        It runs on a separate, short-lived connection. Every write here is an
+        execute followed by an awaited commit, so on the main connection a
+        backup could land between the two and fail with "cannot VACUUM from
+        within a transaction". A second connection sees only committed data
+        (WAL lets it read while the main connection writes).
 
         It writes to a temporary name first, so a failed backup never leaves a
         partial file that looks like a real one. Cancelling (e.g. shutting
@@ -385,13 +469,21 @@ class Database:
             raise
 
     async def _vacuum_into(self, target: Path) -> None:
+        async with self._backup_lock:
+            await self._vacuum_into_locked(target)
+
+    async def _vacuum_into_locked(self, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(target.name + ".partial")
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
         try:
-            await self.conn.commit()  # VACUUM can't run inside a transaction
-            await self.conn.execute("VACUUM INTO ?", (str(tmp),))
+            if str(self.path) == ":memory:":
+                await self.conn.commit()  # no other connection can see it
+                await self.conn.execute("VACUUM INTO ?", (str(tmp),))
+            else:
+                async with aiosqlite.connect(self.path, timeout=30) as conn:
+                    await conn.execute("VACUUM INTO ?", (str(tmp),))
             tmp.replace(target)
         finally:
             with contextlib.suppress(OSError):

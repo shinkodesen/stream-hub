@@ -15,7 +15,10 @@ def test_lists_sections_with_phases(client: TestClient):
     server = next(s for s in body["sections"] if s["id"] == "server")
     assert server["available"] and server["values"]["port"] == 3000
     obs = next(s for s in body["sections"] if s["id"] == "obs")
-    assert obs["available"] is False and obs["phase"] == 4
+    assert obs["available"] and obs["values"]["port"] == 4455
+    touchportal = next(s for s in body["sections"] if s["id"] == "touchportal")
+    assert touchportal["available"] and touchportal["phase"] == 5
+    assert touchportal["values"]["port"] == 12136 and touchportal["values"]["enabled"] is False
 
 
 def test_field_descriptors(client: TestClient):

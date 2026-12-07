@@ -76,16 +76,17 @@ def bot_chat() -> HubEvent:
     )
 
 
-def transcript() -> HubEvent:
+def transcript(hidden: bool = False) -> HubEvent:
     start = utcnow() - timedelta(seconds=3)
-    text = random.choice(VOICE_LINES)
+    text = random.choice(["mm", "uh", "[music]", "Thank you."]) if hidden else random.choice(VOICE_LINES)
     return HubEvent(
         ts=start, platform=Platform.HUB, kind=EventKind.TRANSCRIPT,
         payload={
             "text": text,
             "end_ts": (start + timedelta(seconds=2.5)).isoformat(),
-            "avg_logprob": -0.2,
-            "no_speech_prob": 0.01,
+            "avg_logprob": -1.4 if hidden else -0.2,
+            "no_speech_prob": 0.7 if hidden else 0.01,
+            "hidden": hidden,
         },
     )
 
@@ -123,6 +124,7 @@ FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "emote_chat": ("Chat with emotes", emote_chat),
     "bot_chat": ("Bot message", bot_chat),
     "transcript": ("Voice segment", transcript),
+    "transcript_hidden": ("Voice (low confidence)", lambda: transcript(hidden=True)),
     "follow": ("Follow", _simple(EventKind.FOLLOW, dict)),
     "subscribe": ("Subscribe", _simple(EventKind.SUBSCRIBE, lambda: {"tier": "1000", "gifted": False})),
     "resub": ("Resub", _simple(EventKind.RESUB, lambda: {"tier": "1000", "months": random.randint(2, 40),
@@ -135,10 +137,18 @@ FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
         zip(("reward", "cost"), random.choice(REWARDS), strict=True)))),
     "member": ("YouTube member", _simple(EventKind.MEMBER, lambda: {"level": "Member"}, Platform.YOUTUBE)),
     "superchat": ("Super Chat", superchat),
+    "supersticker": ("Super Sticker", _simple(EventKind.SUPERSTICKER, lambda: {
+        "amount": 2, "currency": "USD", "display": "$2.00", "sticker": "Dancing cat"}, Platform.YOUTUBE)),
+    "member_milestone": ("Member milestone", _simple(EventKind.MEMBER_MILESTONE, lambda: {
+        "months": random.choice([3, 6, 12, 24]), "level": "Member", "message": "love this community"}, Platform.YOUTUBE)),
+    "gift_members": ("Gifted memberships", _simple(EventKind.GIFT_MEMBERS, lambda: {
+        "count": random.choice([1, 5, 10]), "level": "Member"}, Platform.YOUTUBE)),
     "twitch_live": ("Twitch goes live", stream_state(Platform.TWITCH, True)),
     "twitch_offline": ("Twitch goes offline", stream_state(Platform.TWITCH, False)),
     "youtube_live": ("YouTube goes live", stream_state(Platform.YOUTUBE, True)),
     "youtube_offline": ("YouTube goes offline", stream_state(Platform.YOUTUBE, False)),
+    "youtube_vertical_live": ("YouTube vertical goes live", stream_state(Platform.YOUTUBE_VERTICAL, True)),
+    "youtube_vertical_offline": ("YouTube vertical goes offline", stream_state(Platform.YOUTUBE_VERTICAL, False)),
 }
 
 

@@ -14,13 +14,17 @@ from .models import (
     SECTIONS,
     SECTIONS_BY_ID,
     AccountsSettings,
+    AutomationsSettings,
     ChatSettings,
+    ObsSettings,
     PlatformsSettings,
     StreamerbotSettings,
     DataSettings,
+    NotificationSettings,
     SectionModel,
     SectionSpec,
     ServerSettings,
+    TouchPortalSettings,
     TranscriptionSettings,
     WizardState,
     describe_fields,
@@ -101,12 +105,28 @@ class SettingsService:
         return self._typed("streamerbot", StreamerbotSettings)
 
     @property
+    def obs(self) -> ObsSettings:
+        return self._typed("obs", ObsSettings)
+
+    @property
+    def touchportal(self) -> TouchPortalSettings:
+        return self._typed("touchportal", TouchPortalSettings)
+
+    @property
     def chat(self) -> ChatSettings:
         return self._typed("chat", ChatSettings)
 
     @property
     def transcription(self) -> TranscriptionSettings:
         return self._typed("transcription", TranscriptionSettings)
+
+    @property
+    def notifications(self) -> NotificationSettings:
+        return self._typed("notifications", NotificationSettings)
+
+    @property
+    def automations(self) -> AutomationsSettings:
+        return self._typed("automations", AutomationsSettings)
 
     @property
     def wizard(self) -> WizardState:

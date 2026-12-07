@@ -16,6 +16,7 @@ from typing import Any, Literal, Union, get_args, get_origin
 import annotated_types
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ..automations.rules import MAX_RULES, AutomationRule
 from ..logging_setup import LOG_LEVELS
 
 
@@ -579,6 +580,26 @@ class TranscriptionSettings(SectionModel):
         return value
 
 
+class AutomationsSettings(SectionModel):
+    enabled: bool = Field(
+        True,
+        title="Run automation rules",
+        description="Turn off to pause every rule below without deleting them.",
+        json_schema_extra=_meta(),
+    )
+    # Edited with the rule list on the settings page, not the generic form.
+    rules: list[AutomationRule] = Field(
+        default_factory=list, max_length=MAX_RULES, title="Rules", json_schema_extra=_meta(hidden=True)
+    )
+
+    @field_validator("rules")
+    @classmethod
+    def _unique_ids(cls, rules: list[AutomationRule]) -> list[AutomationRule]:
+        if len({r.id for r in rules}) != len(rules):
+            raise ValueError("Two rules have the same id")
+        return rules
+
+
 class WizardState(SectionModel):
     completed: bool = False
     skipped_steps: list[str] = Field(default_factory=list)
@@ -615,6 +636,13 @@ SECTIONS: list[SectionSpec] = [
     SectionSpec(
         "touchportal", "Touch Portal", 5, TouchPortalSettings,
         description="The Touch Portal plugin: connection, published states and event thresholds.",
+    ),
+    SectionSpec(
+        "automations", "Automations", 7, AutomationsSettings,
+        description=(
+            "When something happens on stream, do something: switch a scene, run a Streamer.bot action, "
+            "fire a Touch Portal event and more."
+        ),
     ),
     SectionSpec(
         "transcription",

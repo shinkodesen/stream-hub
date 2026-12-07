@@ -137,7 +137,7 @@ def test_entry_matches_what_the_connector_handles():
         assert e["type"] == "communicate" and e["valueStateId"] in state_ids
         assert all(ls["id"].startswith(e["id"] + ".") for ls in e["localstates"])
     assert {e["id"] for e in category["events"]} == {tp.E_RAID, tp.E_GIFT_BOMB, tp.E_SUPERCHAT,
-                                                      tp.E_WENT_LIVE, tp.E_WENT_OFFLINE}
+                                                      tp.E_WENT_LIVE, tp.E_WENT_OFFLINE, tp.E_AUTOMATION}
     assert entry["settings"][0]["name"] == tp.STATUS_SETTING and entry["settings"][0]["readOnly"]
 
 

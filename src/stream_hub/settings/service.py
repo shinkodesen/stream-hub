@@ -14,6 +14,7 @@ from .models import (
     SECTIONS,
     SECTIONS_BY_ID,
     AccountsSettings,
+    AutomationsSettings,
     ChatSettings,
     ObsSettings,
     PlatformsSettings,
@@ -117,6 +118,10 @@ class SettingsService:
     @property
     def transcription(self) -> TranscriptionSettings:
         return self._typed("transcription", TranscriptionSettings)
+
+    @property
+    def automations(self) -> AutomationsSettings:
+        return self._typed("automations", AutomationsSettings)
 
     @property
     def wizard(self) -> WizardState:

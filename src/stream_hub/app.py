@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .access import TOKEN_COOKIE, host_header_allowed, is_loopback, token_valid
+from .automations.engine import AutomationEngine
 from .bus import EventBus
 from .connectors.obs import ObsConnector
 from .connectors.streamerbot import StreamerbotConnector
@@ -87,6 +88,7 @@ class Hub:
         self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
         self.commands = HubCommands(self)  # chat, Streamer.bot actions and markers, also shared
         self.touchportal = TouchPortalConnector(self)
+        self.automations = AutomationEngine(self)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -108,6 +110,7 @@ class Hub:
         self.bus.on_event(self._store_event)
         self.bus.on_event(self.transcripts.handle)
         self.bus.on_event(self.touchportal.handle_event)  # after _store_event, so it can count stored events
+        self.bus.on_event(self.automations.handle_event)
         self.bus.on_notice("settings.changed", self._on_settings_changed)
 
         self.lan_active = self.settings.server.lan_dashboard
@@ -121,9 +124,11 @@ class Hub:
         await self.transcription.start()
         await self.obs.start()
         await self.touchportal.start()
+        await self.automations.start()
         log.info("Stream Hub %s started", __version__)
 
     async def stop(self) -> None:
+        await self.automations.stop()
         await self.touchportal.stop()
         await self.obs.stop()
         await self.transcription.stop()
@@ -241,6 +246,7 @@ def create_app(
         return HTMLResponse(LAN_DENIED_PAGE, status_code=401)
 
     from .api.auth import router as auth_router
+    from .api.automations import router as automations_router
     from .api.chat import router as chat_router
     from .api.obs import router as obs_router
     from .api.routes import router as api_router
@@ -256,6 +262,7 @@ def create_app(
     app.include_router(timeline_router)
     app.include_router(obs_router)
     app.include_router(touchportal_router)
+    app.include_router(automations_router)
     app.include_router(ws_router)
 
     if (STATIC_DIR / "index.html").exists():

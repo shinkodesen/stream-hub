@@ -7,9 +7,11 @@ import contextlib
 import json
 from typing import Any
 
+from stream_hub.touchportal.entry import ENTRY_VERSION
+
 
 class FakeTouchPortal:
-    def __init__(self, sdk_version: int = 10, plugin_version: int = 1, answer_pair: bool = True) -> None:
+    def __init__(self, sdk_version: int = 10, plugin_version: int = ENTRY_VERSION, answer_pair: bool = True) -> None:
         self.sdk_version = sdk_version
         self.plugin_version = plugin_version
         self.answer_pair = answer_pair

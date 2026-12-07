@@ -315,5 +315,6 @@ async def fake_event(kind: str = Body(..., embed=True), hub: Hub = Depends(get_h
     if kind not in FAKE_KINDS:
         raise HTTPException(404, "Unknown fake event kind")
     event = make_fake(kind)
+    event.payload["fake"] = True  # automation rules never send chat for these
     await hub.bus.publish(event)
     return event.model_dump(mode="json")

@@ -415,6 +415,14 @@ class TouchPortalConnector(Connector):
             "states": {k: "" if v is None else str(v) for k, v in states.items()},
         })
 
+    def fire_automation(self, rule: str, values: dict[str, str]) -> None:
+        """Fire "Automation rule fired" for an automation rule (see automations/engine.py)."""
+        if not self._ready:
+            raise CommandError(503, "Touch Portal isn't connected")
+        self._set_state(tp.S_LAST_AUTOMATION, rule)
+        self._trigger(tp.E_AUTOMATION, {f"{tp.E_AUTOMATION}.rule": rule,
+                                        **{f"{tp.E_AUTOMATION}.{k}": v for k, v in values.items()}})
+
     async def _publish_all(self) -> None:
         self._send({
             "type": "settingUpdate",

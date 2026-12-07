@@ -27,7 +27,7 @@ from ..status import PLANNED_CONNECTORS
 PLUGIN_ID = "stream_hub"
 PLUGIN_NAME = "Stream Hub"
 PLUGIN_FOLDER = "StreamHub"  # no spaces: Touch Portal stores the plugin under this folder name
-ENTRY_VERSION = 1  # bump when actions, states or events change
+ENTRY_VERSION = 2  # bump when actions, states or events change
 API_VERSION = 10
 TPP_NAME = "StreamHub.tpp"
 STATUS_SETTING = "Stream Hub status"  # read-only plugin setting the hub fills in with settingUpdate
@@ -73,6 +73,7 @@ GROUP_SESSION = "Stream Hub: this stream"
 GROUP_LIVE = "Stream Hub: live"
 GROUP_OBS = "Stream Hub: OBS"
 GROUP_HEALTH = "Stream Hub: health"
+GROUP_AUTOMATIONS = "Stream Hub: automations"
 
 LIVE, OFFLINE = "Live", "Offline"
 MUTED, UNMUTED, UNKNOWN = "Muted", "Unmuted", "Unknown"
@@ -105,6 +106,7 @@ S_OBS_STREAMING = P + "obs_streaming"
 S_OBS_RECORDING = P + "obs_recording"
 S_HEALTH_SUMMARY = P + "health"
 S_LAST_ERROR = P + "last_error"
+S_LAST_AUTOMATION = P + "last_automation"
 
 HEALTH_CONNECTORS = [(name, label) for name, label, _ in PLANNED_CONNECTORS if name != "touchportal"]
 
@@ -136,6 +138,8 @@ STATES: list[StateDef] = [
     ],
     # Always published: the reason the last button press didn't work, or empty.
     StateDef(S_LAST_ERROR, "Last action error (empty when the last action worked)", "", GROUP_HEALTH, ""),
+    # Always published: set by automation rules whose action is "Fire the Touch Portal event".
+    StateDef(S_LAST_AUTOMATION, "Last automation rule fired", "", GROUP_AUTOMATIONS, ""),
 ]
 STATES_BY_ID = {s.id: s for s in STATES}
 
@@ -156,6 +160,7 @@ E_GIFT_BOMB = P + "event.gift_bomb"
 E_SUPERCHAT = P + "event.superchat"
 E_WENT_LIVE = P + "event.went_live"
 E_WENT_OFFLINE = P + "event.went_offline"
+E_AUTOMATION = P + "event.automation"
 
 EVENTS: list[EventDef] = [
     EventDef(E_RAID, "Raid received", "When a raid comes in", S_LAST_RAIDER, [
@@ -176,6 +181,12 @@ EVENTS: list[EventDef] = [
     ]),
     EventDef(E_WENT_OFFLINE, "Platform went offline", "When Twitch or YouTube goes offline", S_TWITCH_LIVE, [
         (E_WENT_OFFLINE + ".platform", "Platform that went offline"),
+    ]),
+    EventDef(E_AUTOMATION, "Automation rule fired",
+             "When a Stream Hub automation rule with the Touch Portal action runs", S_LAST_AUTOMATION, [
+        (E_AUTOMATION + ".rule", "Automation rule name"), (E_AUTOMATION + ".trigger", "Automation trigger"),
+        (E_AUTOMATION + ".user", "Automation user"), (E_AUTOMATION + ".platform", "Automation platform"),
+        (E_AUTOMATION + ".amount", "Automation amount"),
     ]),
 ]
 

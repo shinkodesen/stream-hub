@@ -93,7 +93,7 @@ class AutomationRule(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     id: str = Field(default_factory=_new_id, max_length=40)
-    name: str = Field(..., min_length=1, max_length=80)
+    name: str = Field(..., max_length=80)
     enabled: bool = True
     trigger: Trigger
     platform: Literal["any", "twitch", "youtube"] = "any"
@@ -111,6 +111,13 @@ class AutomationRule(BaseModel):
     @classmethod
     def _strip(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        if not value:
+            raise ValueError("Give the rule a name")
+        return value
 
     @model_validator(mode="after")
     def _check_action(self) -> AutomationRule:

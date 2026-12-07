@@ -64,7 +64,10 @@ function RuleEditor({
   const [d, setD] = useState<Draft>(initial)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((cur) => ({ ...cur, [k]: v }))
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setD((cur) => ({ ...cur, [k]: v }))
+    setErrors({})
+  }
   const trigger = info.triggers.find((t) => t.id === d.trigger)
 
   const options: string[] =

@@ -271,3 +271,44 @@ a { color: var(--accent); }
 .bell { background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 4px 8px; font-size: 16px; cursor: pointer; opacity: 0.6; }
 .bell:hover { border-color: var(--border); opacity: 1; }
 .bell-on { opacity: 1; }
+
+/* Tablet layout (Phase 7). Width rules apply everywhere; .tablet adds touch sizing and is on by
+   default for LAN devices (the tablet button in the top bar switches it). */
+.topbar { flex-wrap: wrap; row-gap: 6px; }
+@media (min-width: 961px) and (max-width: 1280px) {
+  .dashboard { grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+  .main { padding: 12px; }
+}
+@media (max-width: 960px) {
+  .topbar { gap: 12px; padding: 8px 12px; }
+  .topnav { order: 3; width: 100%; overflow-x: auto; }
+  .main { padding: 12px; }
+  .feed-card { min-height: 60vh; }
+  .feed { max-height: none; }
+  .side { overflow: visible; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+  .settings-nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .settings-nav .nav-item { white-space: nowrap; }
+  .settings-nav-actions { width: 100%; flex-direction: row; flex-wrap: wrap; margin-top: 4px; padding-top: 8px; align-items: center; }
+  .rule-row { grid-template-columns: 1fr; }
+  .kv { grid-template-columns: 1fr; }
+  .kv dt { margin-top: 4px; }
+}
+.tablet { font-size: 15px; }
+.tablet .topnav a { padding: 10px 16px; }
+.tablet .btn { min-height: 44px; padding: 8px 16px; }
+.tablet .btn-small { min-height: 40px; padding: 6px 12px; font-size: 13px; }
+.tablet .chip { padding: 8px 14px; font-size: 13px; }
+.tablet .bell { min-width: 44px; min-height: 44px; }
+.tablet .obs-scene { min-height: 56px; font-size: 14px; }
+.tablet .obs-scenes { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.tablet .obs-mute { min-height: 52px; }
+.tablet .row { padding: 6px 8px; }
+.tablet .reply-box input[type=text], .tablet .reply-box select { min-height: 44px; }
+.tablet .toggle-track { width: 44px; height: 26px; }
+.tablet .toggle-track::after { width: 20px; height: 20px; }
+.tablet .toggle input:checked + .toggle-track::after { transform: translateX(18px); }
+.tablet .dashboard { height: calc(100vh - 80px); }
+@media (max-width: 960px) { .tablet .dashboard { height: auto; } }
+@media (pointer: coarse) {
+  .btn, .chip, .obs-scene, .nav-item { min-height: 40px; }
+}

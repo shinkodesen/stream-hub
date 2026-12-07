@@ -314,7 +314,7 @@ function FakeEvents() {
   )
 }
 
-export function Dashboard({ hub }: { hub: HubState }) {
+export function Dashboard({ hub, tablet = false }: { hub: HubState; tablet?: boolean }) {
   return (
     <div className="dashboard">
       <Feed hub={hub} />
@@ -326,7 +326,7 @@ export function Dashboard({ hub }: { hub: HubState }) {
           <h2>Connections</h2>
           <StatusList statuses={Object.values(hub.status)} />
         </section>
-        <FakeEvents />
+        {!tablet && <FakeEvents />}
       </aside>
     </div>
   )

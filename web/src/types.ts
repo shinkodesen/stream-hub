@@ -45,6 +45,7 @@ export interface ChatPrefs {
   bot_names: string
   ignored_users: string
   show_follows: boolean
+  show_chat_notices: boolean
   show_subs: boolean
   show_gift_subs: boolean
   show_cheers: boolean
@@ -67,6 +68,7 @@ export const DEFAULT_CHAT_PREFS: ChatPrefs = {
   bot_names: '',
   ignored_users: '',
   show_follows: true,
+  show_chat_notices: true,
   show_subs: true,
   show_gift_subs: true,
   show_cheers: true,

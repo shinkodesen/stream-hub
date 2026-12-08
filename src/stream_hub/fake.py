@@ -119,6 +119,15 @@ def superchat() -> HubEvent:
     )
 
 
+def watch_streak() -> HubEvent:
+    streak = random.choice([3, 5, 7, 10])
+    return HubEvent(
+        platform=Platform.TWITCH, kind=EventKind.CHAT_NOTICE, user=_user(),
+        payload={"notice": "watch_streak", "summary": f"is on a {streak}-stream watch streak (+450 points)",
+                 "message": "never missing one", "details": {"streak_count": streak, "channel_points_awarded": 450}},
+    )
+
+
 FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "chat": ("Chat message", chat),
     "emote_chat": ("Chat with emotes", emote_chat),
@@ -133,6 +142,7 @@ FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "cheer": ("Cheer", _simple(EventKind.CHEER, lambda: {"bits": random.choice([100, 500, 1000]),
                                                        "message": "Cheer100 nice"})),
     "raid": ("Raid", _simple(EventKind.RAID, lambda: {"viewers": random.randint(5, 200)})),
+    "watch_streak": ("Watch streak", watch_streak),
     "redemption": ("Redemption", _simple(EventKind.REDEMPTION, lambda: dict(
         zip(("reward", "cost"), random.choice(REWARDS), strict=True)))),
     "member": ("YouTube member", _simple(EventKind.MEMBER, lambda: {"level": "Member"}, Platform.YOUTUBE)),

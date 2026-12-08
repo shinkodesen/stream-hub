@@ -7,8 +7,10 @@ means the connection is dead. ``session_reconnect`` hands over to a new URL
 that keeps the subscriptions: the new socket is opened before the old one
 closes.
 
-``channel.chat.notification`` is deliberately not subscribed: subs, gifts and
-raids already arrive as their own events, and both would duplicate them.
+``channel.chat.notification`` is subscribed only for notices that don't have
+their own subscription (watch streaks, announcements and the like): subs,
+gifts and raids already arrive as their own events, so those notices, and
+their shared-chat copies, are ignored.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from ..models import EventKind, HubEvent, Platform, User, utcnow
 from ..settings import SettingsService
 from ..status import StatusRegistry
 from .auth import TwitchAuth
+from .bttv import REFRESH_SECONDS, BttvEmotes
 
 EVENTSUB_URL = "wss://eventsub.wss.twitch.tv/ws"
 EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0"
@@ -43,6 +46,7 @@ def subscriptions_for(user_id: str) -> list[tuple[str, str, dict[str, str], str]
     me = {"broadcaster_user_id": user_id}
     return [
         ("channel.chat.message", "1", {**me, "user_id": user_id}, "chat"),
+        ("channel.chat.notification", "1", {**me, "user_id": user_id}, "chat notices"),
         ("channel.follow", "2", {**me, "moderator_user_id": user_id}, "follows"),
         ("channel.subscribe", "1", me, "subs"),
         ("channel.subscription.message", "1", me, "resubs"),
@@ -53,6 +57,52 @@ def subscriptions_for(user_id: str) -> list[tuple[str, str, dict[str, str], str]
         ("stream.online", "1", me, "going live"),
         ("stream.offline", "1", me, "going offline"),
     ]
+
+
+def _plural(n: Any, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _tier(value: Any) -> str:
+    try:
+        return f"Tier {int(value) // 1000}"
+    except (TypeError, ValueError):
+        return "Tier 1"
+
+
+def notice_summary(notice: str, d: dict[str, Any]) -> str | None:
+    """What a chat notice says, after the user's name. None for notices we don't show."""
+    if notice == "watch_streak":
+        text = f"is on a {d.get('streak_count') or '?'}-stream watch streak"
+        if d.get("channel_points_awarded"):
+            text += f" (+{d['channel_points_awarded']} points)"
+        return text
+    if notice == "announcement":
+        return "made an announcement"
+    if notice == "bits_badge_tier":
+        return f"earned the {d.get('tier') or '?'} bits badge"
+    if notice == "charity_donation":
+        amount = d.get("amount") or {}
+        try:
+            value = int(amount.get("value") or 0) / 10 ** int(amount.get("decimal_places") or 0)
+            money = f"{value:,.2f} {amount.get('currency') or ''}".strip()
+        except (TypeError, ValueError):
+            money = "money"
+        return f"donated {money} to {d.get('charity_name') or 'charity'}"
+    if notice == "pay_it_forward":
+        to = d.get("recipient_user_name")
+        return f"paid forward their gift sub{f' to {to}' if to else ''}"
+    if notice == "gift_paid_upgrade":
+        return "is continuing the gift sub they got"
+    if notice == "prime_paid_upgrade":
+        return f"upgraded their Prime sub to {_tier(d.get('sub_tier'))}"
+    if notice == "modiversary":
+        return f"has been a mod for {_plural(d.get('months') or '?', 'month')}"
+    if notice == "gifted_drops_summary":
+        return f"gifted drops to {_plural(d.get('recipient_count') or '?', 'viewer')}"
+    if notice == "unraid":
+        return "cancelled the raid"
+    return None  # subs, gifts and raids have their own events; shared-chat copies are skipped
 
 
 def _ts(value: str | None) -> datetime:
@@ -68,8 +118,12 @@ def _names(csv: str) -> set[str]:
 class EventMapper:
     """Turns EventSub notifications into hub events."""
 
-    def __init__(self, bot_names: Callable[[], set[str]] = set) -> None:
+    def __init__(
+        self, bot_names: Callable[[], set[str]] = set,
+        extra_emotes: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+    ) -> None:
         self.bot_names = bot_names
+        self.extra_emotes = extra_emotes  # e.g. BetterTTV: splits text fragments into emotes
 
     def user(self, ev: dict[str, Any], prefix: str = "user", **extra: Any) -> User | None:
         user_id = ev.get(f"{prefix}_id")
@@ -99,6 +153,8 @@ class EventMapper:
 
         if sub_type == "channel.chat.message":
             return self.chat(ev, message_ts)
+        if sub_type == "channel.chat.notification":
+            return self.chat_notice(ev, message_ts)
         if sub_type == "channel.follow":
             return event(EventKind.FOLLOW, self.user(ev), {}, ev.get("followed_at"))
         if sub_type == "channel.subscribe":
@@ -144,8 +200,31 @@ class EventMapper:
             return stream_state(False, message_ts, f"twitch-{message_id}")
         return None
 
-    def chat(self, ev: dict[str, Any], message_ts: str | None) -> HubEvent:
+    def chat_notice(self, ev: dict[str, Any], message_ts: str | None) -> HubEvent | None:
+        notice = str(ev.get("notice_type") or "")
+        details = ev.get(notice) or {}
+        summary = notice_summary(notice, details)
+        if summary is None:
+            return None
         message = ev.get("message") or {}
+        payload: dict[str, Any] = {
+            "notice": notice,
+            "summary": summary,
+            "system_message": ev.get("system_message") or "",
+            "message": message.get("text") or "",
+            "details": details,
+        }
+        fragments = self._fragments(message)
+        if any(f["type"] != "text" for f in fragments):
+            payload["fragments"] = fragments
+        anonymous = bool(ev.get("chatter_is_anonymous"))
+        user = self.anonymous() if anonymous else self.user(ev, "chatter_user", color=ev.get("color") or None)
+        return HubEvent(
+            id=f"twitch-notice-{ev.get('message_id')}", ts=_ts(message_ts), platform=Platform.TWITCH,
+            kind=EventKind.CHAT_NOTICE, user=user, payload=payload,
+        )
+
+    def _fragments(self, message: dict[str, Any]) -> list[dict[str, Any]]:
         fragments: list[dict[str, Any]] = []
         for frag in message.get("fragments") or []:
             kind = frag.get("type")
@@ -160,6 +239,15 @@ class EventMapper:
                                   "bits": (frag.get("cheermote") or {}).get("bits")})
             else:
                 fragments.append({"type": "text", "text": frag.get("text", "")})
+        if not fragments and message.get("text"):
+            fragments = [{"type": "text", "text": message["text"]}]
+        if self.extra_emotes is not None:
+            fragments = self.extra_emotes(fragments)
+        return fragments
+
+    def chat(self, ev: dict[str, Any], message_ts: str | None) -> HubEvent:
+        message = ev.get("message") or {}
+        fragments = self._fragments(message)
         payload: dict[str, Any] = {"text": message.get("text", "")}
         if any(f["type"] != "text" for f in fragments):
             payload["fragments"] = fragments
@@ -198,7 +286,8 @@ class TwitchConnector(Connector):
         self.auth = auth
         self.is_live = is_live
         self.url = os.environ.get("STREAM_HUB_TWITCH_EVENTSUB_URL", EVENTSUB_URL)
-        self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names))
+        self.bttv = BttvEmotes(auth.http)
+        self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names), self._bttv)
         self._seen: OrderedDict[str, None] = OrderedDict()
         self.missing: list[str] = []  # what isn't subscribed, for the status detail
         bus.on_notice("twitch.auth", self._on_auth_changed)
@@ -221,11 +310,20 @@ class TwitchConnector(Connector):
         # Can fire from inside run() (a rejected refresh disconnects), so restart separately.
         self.request_restart()
 
+    def _bttv(self, fragments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return self.bttv.apply(fragments) if self.settings.chat.bttv_emotes else fragments
+
+    async def _keep_bttv_fresh(self, user_id: str) -> None:
+        while True:
+            await self.bttv.load(user_id)
+            await asyncio.sleep(REFRESH_SECONDS)
+
     # ----- connection -------------------------------------------------------
 
     async def run(self) -> None:
         _, tokens = self.auth.require()
         ws = await connect(self.url, max_size=2**20)
+        bttv = asyncio.create_task(self._keep_bttv_fresh(tokens.user_id), name="twitch-bttv")
         try:
             welcome = await self._read_welcome(ws)
             session = welcome["payload"]["session"]
@@ -235,6 +333,9 @@ class TwitchConnector(Connector):
             await self.connected(self._detail(tokens.display_name or tokens.login))
             await self._process(ws, keepalive)
         finally:
+            bttv.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await bttv
             with contextlib.suppress(Exception):
                 await ws.close()
 

@@ -103,7 +103,8 @@ async def test_connects_and_subscribes(env: Env):
     assert env.status()["detail"] == "Connected as Streamer"
     types = {s["type"] for s in env.twitch.subscriptions}
     assert {"channel.chat.message", "channel.follow", "channel.raid", "stream.online"} <= types
-    assert "channel.chat.notification" not in types
+    notices = next(s for s in env.twitch.subscriptions if s["type"] == "channel.chat.notification")
+    assert notices["condition"] == {"broadcaster_user_id": USER_ID, "user_id": USER_ID}
     assert all(s["transport"] == {"method": "websocket", "session_id": "session-1"} for s in env.twitch.subscriptions)
     chat = next(s for s in env.twitch.subscriptions if s["type"] == "channel.chat.message")
     assert chat["condition"] == {"broadcaster_user_id": USER_ID, "user_id": USER_ID}
@@ -180,6 +181,41 @@ async def test_event_mapping(env: Env):
     raid = env.of(EventKind.RAID)[0]
     assert raid.user.display_name == "Friend" and raid.payload == {"viewers": 42}
     assert env.of(EventKind.REDEMPTION)[0].payload == {"reward": "Pick a song", "cost": 500, "input": "lofi"}
+
+
+def notice(notice_type: str, details: dict[str, Any] | None, message: str = "", **extra: Any) -> dict[str, Any]:
+    return {
+        "chatter_user_id": "7", "chatter_user_login": "fan", "chatter_user_name": "Fan",
+        "chatter_is_anonymous": False, "color": "#FF0000", "badges": [], "message_id": f"n-{notice_type}",
+        "system_message": f"Fan did {notice_type}", "notice_type": notice_type,
+        "message": {"text": message, "fragments": [{"type": "text", "text": message}] if message else []},
+        notice_type: details, **extra,
+    }
+
+
+async def test_chat_notices(env: Env):
+    await until(lambda: env.status()["state"] == "connected")
+    await env.server.notify("channel.chat.notification", notice(
+        "watch_streak", {"streak_count": 7, "channel_points_awarded": 450}, "love this stream"))
+    await env.server.notify("channel.chat.notification", notice("announcement", {"color": "BLUE"}, "giveaway at 9"))
+    await env.server.notify("channel.chat.notification", notice(
+        "charity_donation", {"charity_name": "Save the Fish",
+                             "amount": {"value": 1050, "decimal_places": 2, "currency": "USD"}}))
+    # Subs, gifts and raids already have their own events, so these notices are skipped.
+    await env.server.notify("channel.chat.notification", notice("sub", {"sub_tier": "1000"}))
+    await env.server.notify("channel.chat.notification", notice("shared_chat_announcement", {"color": ""}))
+    await env.server.notify("channel.chat.notification", notice(
+        "modiversary", {"months": 1}, chatter_is_anonymous=True, chatter_user_id=None))
+    await until(lambda: len(env.of(EventKind.CHAT_NOTICE)) == 4)
+
+    streak, announcement, charity, modiversary = env.of(EventKind.CHAT_NOTICE)
+    assert streak.id == "twitch-notice-n-watch_streak" and streak.user.display_name == "Fan"
+    assert streak.payload["summary"] == "is on a 7-stream watch streak (+450 points)"
+    assert streak.payload["message"] == "love this stream" and streak.payload["details"]["streak_count"] == 7
+    assert announcement.payload["summary"] == "made an announcement" and announcement.payload["message"] == "giveaway at 9"
+    assert charity.payload["summary"] == "donated 10.50 USD to Save the Fish"
+    assert modiversary.user.display_name == "Anonymous" and modiversary.payload["summary"] == "has been a mod for 1 month"
+    assert not env.of(EventKind.SUBSCRIBE)
 
 
 async def test_stream_online_offline_drive_sessions(env: Env):

@@ -32,6 +32,7 @@ from ..models import EventKind, HubEvent, Platform, User, utcnow
 from ..settings import SettingsService
 from ..status import StatusRegistry
 from .auth import TwitchAuth
+from .bttv import REFRESH_SECONDS, BttvEmotes
 
 EVENTSUB_URL = "wss://eventsub.wss.twitch.tv/ws"
 EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0"
@@ -68,8 +69,12 @@ def _names(csv: str) -> set[str]:
 class EventMapper:
     """Turns EventSub notifications into hub events."""
 
-    def __init__(self, bot_names: Callable[[], set[str]] = set) -> None:
+    def __init__(
+        self, bot_names: Callable[[], set[str]] = set,
+        extra_emotes: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+    ) -> None:
         self.bot_names = bot_names
+        self.extra_emotes = extra_emotes  # e.g. BetterTTV: splits text fragments into emotes
 
     def user(self, ev: dict[str, Any], prefix: str = "user", **extra: Any) -> User | None:
         user_id = ev.get(f"{prefix}_id")
@@ -160,6 +165,10 @@ class EventMapper:
                                   "bits": (frag.get("cheermote") or {}).get("bits")})
             else:
                 fragments.append({"type": "text", "text": frag.get("text", "")})
+        if not fragments and message.get("text"):
+            fragments = [{"type": "text", "text": message["text"]}]
+        if self.extra_emotes is not None:
+            fragments = self.extra_emotes(fragments)
         payload: dict[str, Any] = {"text": message.get("text", "")}
         if any(f["type"] != "text" for f in fragments):
             payload["fragments"] = fragments
@@ -198,7 +207,8 @@ class TwitchConnector(Connector):
         self.auth = auth
         self.is_live = is_live
         self.url = os.environ.get("STREAM_HUB_TWITCH_EVENTSUB_URL", EVENTSUB_URL)
-        self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names))
+        self.bttv = BttvEmotes(auth.http)
+        self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names), self._bttv)
         self._seen: OrderedDict[str, None] = OrderedDict()
         self.missing: list[str] = []  # what isn't subscribed, for the status detail
         bus.on_notice("twitch.auth", self._on_auth_changed)
@@ -221,11 +231,20 @@ class TwitchConnector(Connector):
         # Can fire from inside run() (a rejected refresh disconnects), so restart separately.
         self.request_restart()
 
+    def _bttv(self, fragments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return self.bttv.apply(fragments) if self.settings.chat.bttv_emotes else fragments
+
+    async def _keep_bttv_fresh(self, user_id: str) -> None:
+        while True:
+            await self.bttv.load(user_id)
+            await asyncio.sleep(REFRESH_SECONDS)
+
     # ----- connection -------------------------------------------------------
 
     async def run(self) -> None:
         _, tokens = self.auth.require()
         ws = await connect(self.url, max_size=2**20)
+        bttv = asyncio.create_task(self._keep_bttv_fresh(tokens.user_id), name="twitch-bttv")
         try:
             welcome = await self._read_welcome(ws)
             session = welcome["payload"]["session"]
@@ -235,6 +254,9 @@ class TwitchConnector(Connector):
             await self.connected(self._detail(tokens.display_name or tokens.login))
             await self._process(ws, keepalive)
         finally:
+            bttv.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await bttv
             with contextlib.suppress(Exception):
                 await ws.close()
 

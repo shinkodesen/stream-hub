@@ -401,6 +401,11 @@ class ChatSettings(SectionModel):
         description="Comma-separated. Their messages are saved but hidden from the feed.",
         json_schema_extra=_meta(),
     )
+    bttv_emotes: bool = Field(
+        True, title="Show BetterTTV emotes",
+        description="Show your channel's and BetterTTV's global emotes in Twitch chat. Loaded from BetterTTV when Twitch connects.",
+        json_schema_extra=_meta(),
+    )
     show_follows: bool = Field(True, title="Show follows", json_schema_extra=_meta())
     show_subs: bool = Field(True, title="Show subs and resubs", json_schema_extra=_meta())
     show_gift_subs: bool = Field(True, title="Show gift subs", json_schema_extra=_meta())

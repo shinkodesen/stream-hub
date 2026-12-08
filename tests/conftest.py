@@ -26,6 +26,8 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STREAM_HUB_GOOGLE_AUTH_URL", "http://127.0.0.1:9/o/oauth2/v2/auth")
     monkeypatch.setenv("STREAM_HUB_GOOGLE_TOKEN_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("STREAM_HUB_YOUTUBE_API_URL", "http://127.0.0.1:9/youtube/v3")
+    # Nor BetterTTV.
+    monkeypatch.setenv("STREAM_HUB_BTTV_URL", "http://127.0.0.1:9")
     # Nor a real OBS.
     monkeypatch.setenv("STREAM_HUB_OBS_URL", "ws://127.0.0.1:9")
     # Nor a real Touch Portal.

@@ -83,7 +83,9 @@ class Hub:
             self.bus, self.status, self.settings, self.youtube_auth, is_live=lambda p: p in self.sessions.live,
         )
         self.streamerbot = StreamerbotConnector(self.bus, self.status, self.settings, self.secrets)
-        self.transcription = TranscriptionConnector(self.bus, self.status, self.settings)
+        self.transcription = TranscriptionConnector(
+            self.bus, self.status, self.settings, is_live=lambda: bool(self.sessions.live),
+        )
         self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
         self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
         self.commands = HubCommands(self)  # chat, Streamer.bot actions and markers, also shared

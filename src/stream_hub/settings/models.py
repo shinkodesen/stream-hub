@@ -516,6 +516,12 @@ class TranscriptionSettings(SectionModel):
         description="Transcribe your microphone while Stream Hub runs. Turning it off stops the transcriber and frees GPU memory.",
         json_schema_extra=_meta("reconnect"),
     )
+    only_while_live: bool = Field(
+        True,
+        title="Only while live",
+        description="Run the transcriber only while you're live on Twitch or YouTube. It starts when you go live and stops, freeing GPU memory, when you go offline.",
+        json_schema_extra=_meta("reconnect"),
+    )
     # Picked from a device list on the settings page, so not a plain text box.
     input_device: str = Field(
         "",

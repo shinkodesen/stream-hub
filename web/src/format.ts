@@ -52,6 +52,14 @@ export const EVENT_ICONS: Record<string, string> = {
   supersticker: '💰',
   stream_state: '📡',
   marker: '📍',
+  chat_notice: '🔔',
+}
+
+const NOTICE_ICONS: Record<string, string> = { watch_streak: '🔥', announcement: '📣', charity_donation: '💝' }
+
+export function eventIcon(e: HubEvent): string {
+  if (e.kind === 'chat_notice') return NOTICE_ICONS[e.payload.notice] ?? EVENT_ICONS.chat_notice
+  return EVENT_ICONS[e.kind] ?? '•'
 }
 
 export function describeEvent(e: HubEvent): string {
@@ -85,6 +93,8 @@ export function describeEvent(e: HubEvent): string {
       return `${PLATFORM_LABELS[e.platform] ?? e.platform} went ${p.live ? 'live' : 'offline'}`
     case 'marker':
       return p.label ? `Marker: ${p.label}` : 'Marker'
+    case 'chat_notice':
+      return p.summary || p.system_message || 'chat notice'
     default:
       return e.kind
   }
@@ -119,6 +129,8 @@ export function isShown(e: HubEvent, rules: FeedRules): boolean {
       return !(p.bot_messages === 'hide' && isBot(e, rules))
     case 'follow':
       return p.show_follows
+    case 'chat_notice':
+      return p.show_chat_notices ?? true
     case 'subscribe':
     case 'resub':
       return p.show_subs

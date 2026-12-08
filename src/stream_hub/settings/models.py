@@ -407,6 +407,11 @@ class ChatSettings(SectionModel):
         json_schema_extra=_meta(),
     )
     show_follows: bool = Field(True, title="Show follows", json_schema_extra=_meta())
+    show_chat_notices: bool = Field(
+        True, title="Show chat notices",
+        description="Twitch watch streaks, announcements, bits badges, charity donations and similar notices.",
+        json_schema_extra=_meta(),
+    )
     show_subs: bool = Field(True, title="Show subs and resubs", json_schema_extra=_meta())
     show_gift_subs: bool = Field(True, title="Show gift subs", json_schema_extra=_meta())
     show_cheers: bool = Field(True, title="Show cheers", json_schema_extra=_meta())

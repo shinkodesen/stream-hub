@@ -1,5 +1,5 @@
 import type { HubEvent } from '../types'
-import { BIG_KINDS, EVENT_ICONS, PLATFORM_LABELS, describeEvent, formatTime } from '../format'
+import { BIG_KINDS, PLATFORM_LABELS, describeEvent, eventIcon, formatTime } from '../format'
 
 function PlatformTag({ platform }: { platform: HubEvent['platform'] }) {
   if (platform === 'hub' || platform === 'obs') return null
@@ -125,7 +125,7 @@ export function FeedRow({ e, bot = false, dimBots = true, time: timeText }: { e:
   return (
     <div className={`row row-event${big ? ' row-big' : ''} kind-${e.kind}`}>
       {time}
-      <span className="icon" aria-hidden>{EVENT_ICONS[e.kind] ?? '•'}</span>
+      <span className="icon" aria-hidden>{eventIcon(e)}</span>
       <span className="body">
         <PlatformTag platform={e.platform} />
         <UserName e={e} /> {describeEvent(e)}

@@ -74,6 +74,7 @@ class EventKind(StrEnum):
     STREAM_STATE = "stream_state"
     SYSTEM = "system"
     MARKER = "marker"
+    CHAT_NOTICE = "chat_notice"  # Twitch chat notices such as watch streaks and announcements
 
 
 # Stream events that are stored in the `events` table.
@@ -93,6 +94,7 @@ STORED_EVENT_KINDS: frozenset[EventKind] = frozenset(
         EventKind.SUPERSTICKER,
         EventKind.STREAM_STATE,
         EventKind.MARKER,
+        EventKind.CHAT_NOTICE,
     }
 )
 

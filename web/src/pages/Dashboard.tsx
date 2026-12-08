@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { FeedRow, TranscribingRow } from '../components/FeedRow'
+import { FeedRow, TranscribingRow, VoiceGroupRow } from '../components/FeedRow'
 import { ObsCard } from '../components/ObsCard'
 import { StatusList } from '../components/StatusList'
 import { type FeedRules, feedRules, formatTime, isBot, isPinnable, isShown } from '../format'
@@ -116,6 +116,18 @@ function ReplyBox({ hub }: { hub: HubState }) {
   )
 }
 
+/** Runs of consecutive voice segments become one group; everything else stays as it is. */
+function groupVoice(events: HubEvent[]): (HubEvent | HubEvent[])[] {
+  const items: (HubEvent | HubEvent[])[] = []
+  for (const e of events) {
+    const last = items[items.length - 1]
+    if (e.kind !== 'transcript') items.push(e)
+    else if (Array.isArray(last)) last.push(e)
+    else items.push([e])
+  }
+  return items
+}
+
 function Feed({ hub }: { hub: HubState }) {
   const feed = hub.feed
   const [filters, toggle] = useFilters()
@@ -132,6 +144,8 @@ function Feed({ hub }: { hub: HubState }) {
       ),
     [feed, filters, rules, showLowConfidence],
   )
+  // Your voice reads as one entry until chat or an event comes in.
+  const items = useMemo(() => groupVoice(visible), [visible])
   const transcribing = hub.transcribing && filters.voice
   const pinned = visible.filter((e) => isPinnable(e, rules) && now - Date.parse(e.ts) < PIN_MS)
   const row = (e: HubEvent, key: string) => (
@@ -187,7 +201,9 @@ function Feed({ hub }: { hub: HubState }) {
             <p className="muted">Chat, events and your voice show up here. Try a fake event from the panel on the right.</p>
           </div>
         ) : (
-          visible.map((e) => row(e, e.id))
+          items.map((item) =>
+            Array.isArray(item) ? <VoiceGroupRow key={item[0].id} segments={item} /> : row(item, item.id),
+          )
         )}
         {transcribing && <TranscribingRow since={hub.transcribingSince} />}
       </div>

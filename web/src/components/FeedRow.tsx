@@ -51,6 +51,33 @@ export function TranscribingRow({ since }: { since: string | null }) {
 }
 
 /**
+ * Several voice segments in a row, shown as one entry (the dashboard merges
+ * them until chat or an event comes in). Low-confidence parts are dimmed.
+ */
+export function VoiceGroupRow({ segments }: { segments: HubEvent[] }) {
+  const allLow = segments.every((s) => s.payload.hidden)
+  return (
+    <div className={`row row-voice${allLow ? ' row-voice-low' : ''}`}>
+      <span className="ts">{formatTime(segments[0].ts)}</span>
+      <span className="icon" aria-hidden>🎙️</span>
+      <span className="body text">
+        {segments.map((s, i) => (
+          <span
+            key={s.id}
+            className={s.payload.hidden && !allLow ? 'voice-part-low' : undefined}
+            title={`${formatTime(s.ts)}${s.payload.hidden ? ' · low confidence' : ''}`}
+          >
+            {i > 0 && ' '}
+            {s.payload.text}
+          </span>
+        ))}
+        {allLow && <span className="low-tag">low confidence</span>}
+      </span>
+    </div>
+  )
+}
+
+/**
  * bot: how a bot message shows ('show' or 'dim'; hidden ones aren't rendered).
  * time: replaces the clock time (e.g. a VOD offset on the timeline).
  */

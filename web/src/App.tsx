@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { MicIndicator } from './components/MicIndicator'
 import { NotificationBell } from './components/NotificationBell'
 import { Dashboard } from './pages/Dashboard'
 import { Settings } from './pages/Settings'
@@ -95,6 +96,7 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        <MicIndicator obs={hub.obs} />
         <button
           type="button"
           className={`bell${tablet ? ' bell-on' : ''}`}

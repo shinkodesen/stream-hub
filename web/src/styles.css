@@ -49,6 +49,11 @@ a { color: var(--accent); }
 .topnav a { color: var(--text-2); text-decoration: none; padding: 6px 12px; border-radius: var(--radius); }
 .topnav a:hover { background: var(--surface-2); color: var(--text); }
 .topnav a.active { background: var(--surface-2); color: var(--text); }
+.mic-ind { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }
+.mic-live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.mic-muted { color: #fff; background: var(--error); border-color: var(--error); font-size: 13px; animation: mic-pulse 1.6s ease-in-out infinite; }
+@keyframes mic-pulse { 50% { opacity: 0.65; } }
+@media (prefers-reduced-motion: reduce) { .mic-muted { animation: none; } }
 .conn { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
 .main { flex: 1; padding: 16px 20px; min-height: 0; }
 .footer { padding: 8px 20px; font-size: 11px; color: var(--text-3); }

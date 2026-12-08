@@ -116,13 +116,19 @@ function ReplyBox({ hub }: { hub: HubState }) {
   )
 }
 
-/** Runs of consecutive voice segments become one group; everything else stays as it is. */
+/** A voice entry starts a new one after this long, even if nothing else came in. */
+const VOICE_ENTRY_MS = 60_000
+
+/**
+ * Runs of consecutive voice segments become one group, until chat or an event
+ * comes in or the group is a minute old. Everything else stays as it is.
+ */
 function groupVoice(events: HubEvent[]): (HubEvent | HubEvent[])[] {
   const items: (HubEvent | HubEvent[])[] = []
   for (const e of events) {
     const last = items[items.length - 1]
     if (e.kind !== 'transcript') items.push(e)
-    else if (Array.isArray(last)) last.push(e)
+    else if (Array.isArray(last) && Date.parse(e.ts) - Date.parse(last[0].ts) < VOICE_ENTRY_MS) last.push(e)
     else items.push([e])
   }
   return items

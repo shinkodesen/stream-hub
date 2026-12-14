@@ -7,6 +7,19 @@ function PlatformTag({ platform }: { platform: HubEvent['platform'] }) {
   return <span className={`tag ${cls}`}>{PLATFORM_LABELS[platform]}</span>
 }
 
+/** Chat icon: a speech bubble in the platform's color (purple Twitch, red YouTube) instead of a text tag. */
+function ChatBubble({ platform }: { platform: HubEvent['platform'] }) {
+  const label = PLATFORM_LABELS[platform] ?? platform
+  const cls = platform === 'twitch' ? 'bubble-twitch' : platform.startsWith('youtube') ? 'bubble-youtube' : 'bubble-other'
+  return (
+    <span className={`icon chat-bubble ${cls}`} role="img" aria-label={label} title={label}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+        <path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+      </svg>
+    </span>
+  )
+}
+
 function UserName({ e }: { e: HubEvent }) {
   if (!e.user) return null
   return (
@@ -89,14 +102,17 @@ export function FeedRow({ e, bot = false, dimBots = true, time: timeText }: { e:
     return (
       <div className={`row row-chat${bot && dimBots ? ' row-bot' : ''}`}>
         {time}
-        <span className="icon" aria-hidden>{bot ? '🤖' : '💬'}</span>
+        {bot ? (
+          <span className="icon" role="img" aria-label={`${PLATFORM_LABELS[e.platform] ?? e.platform} bot`} title={PLATFORM_LABELS[e.platform]}>🤖</span>
+        ) : (
+          <ChatBubble platform={e.platform} />
+        )}
         <span className="body">
           {reply && (
             <span className="reply-to" title={reply.text}>
               ↪ {reply.user}: {reply.text}
             </span>
           )}
-          <PlatformTag platform={e.platform} />
           <UserName e={e} />
           <span className="sep">: </span>
           <ChatText e={e} />

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stream overlay</title>
+  <link rel="stylesheet" href="core/base.css">
+  <style>
+    /* ?debug=1 helpers */
+    .sbo-outline { outline: 2px dashed rgba(255, 176, 0, 0.8); outline-offset: -2px; }
+    .sbo-missing {
+      position: absolute; top: 6px; left: 6px; padding: 2px 6px;
+      font: 13px system-ui, sans-serif; text-shadow: none;
+      color: #000; background: rgba(255, 176, 0, 0.9); border-radius: 3px;
+    }
+  </style>
+  <!-- Each widget adds its stylesheet here as it is built. -->
+</head>
+<body>
+  <div id="root"></div>
+  <script src="core/sbo.js"></script>
+  <script src="core/config.js"></script>
+  <script src="core/source-hub.js"></script>
+  <script src="core/mock.js"></script>
+  <script src="core/source.js"></script>
+  <!-- Widgets: each one is added here as it is built. -->
+  <script src="layout.js"></script>
+  <script src="layouts/default.js"></script>
+  <script>SBO.renderLayout(document.getElementById('root'));</script>
+</body>
+</html>

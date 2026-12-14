@@ -1,6 +1,9 @@
-"""Dashboard WebSocket: a `hello` snapshot, then every bus message as it happens.
+"""WebSockets.
 
-Message envelope: {"type": "hello" | "event" | "status" | "live_state" | "settings.changed", "data": ...}
+- ``/ws``: the dashboard. A `hello` snapshot, then every bus message as it happens.
+  Envelope: {"type": "hello" | "event" | "status" | "live_state" | "settings.changed", "data": ...}
+- ``/ws/overlay``: OBS overlay pages. A `hello` snapshot, then only public events
+  and `live` updates (see ``overlay.py``).
 """
 
 from __future__ import annotations
@@ -8,10 +11,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from .. import overlay
 from ..access import TOKEN_COOKIE, host_header_allowed, is_loopback, origin_allowed, token_valid
 
 if TYPE_CHECKING:
@@ -51,20 +56,45 @@ async def dashboard_ws(websocket: WebSocket) -> None:
             while True:
                 await websocket.send_json(await queue.get())
 
-        async def drain() -> None:
-            # The client doesn't send commands yet; reading detects disconnects.
-            while True:
-                await websocket.receive_text()
+        await _run(websocket, pump)
 
-        tasks = [asyncio.create_task(pump()), asyncio.create_task(drain())]
-        try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                exc = task.exception()
-                if exc and not isinstance(exc, WebSocketDisconnect):
-                    log.debug("WebSocket closed: %r", exc)
-        finally:
-            for task in tasks:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+
+@router.websocket("/ws/overlay")
+async def overlay_ws(websocket: WebSocket) -> None:
+    """Read-only feed for OBS overlay pages: only what may be shown on stream (see overlay.py)."""
+    hub: Hub = websocket.app.state.hub
+    if not _authorized(websocket, hub):
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+
+    with hub.bus.subscribe() as queue:
+        await websocket.send_json({"type": "hello", "data": overlay.snapshot(hub)})
+
+        async def pump() -> None:
+            while True:
+                message = overlay.to_overlay(await queue.get(), hub)
+                if message is not None:
+                    await websocket.send_json(message)
+
+        await _run(websocket, pump)
+
+
+async def _run(websocket: WebSocket, pump: Callable[[], Awaitable[None]]) -> None:
+    async def drain() -> None:
+        # Clients don't send anything; reading detects disconnects.
+        while True:
+            await websocket.receive_text()
+
+    tasks = [asyncio.create_task(pump()), asyncio.create_task(drain())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            exc = task.exception()
+            if exc and not isinstance(exc, WebSocketDisconnect):
+                log.debug("WebSocket closed: %r", exc)
+    finally:
+        for task in tasks:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task

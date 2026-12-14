@@ -182,6 +182,34 @@ async def test_thresholds_apply_live_and_worker_settings_restart(env):
     await conn.stop()
 
 
+async def test_runs_only_while_live(env):
+    db, bus, settings, status, *_ = env
+    await settings.update("transcription", {"enabled": True})
+    live = {"on": False}
+    conn = TranscriptionConnector(bus, status, settings, worker_factory=factory([READY]), is_live=lambda: live["on"])
+    await conn.start()
+    await wait_for(lambda: state(status)["state"] == "disabled")
+    assert state(status)["detail"] == "Waiting for the stream to go live"
+    assert FakeWorker.instances == []
+
+    live["on"] = True
+    await bus.notify("live_state", {})
+    await wait_for(lambda: state(status)["state"] == "connected")
+    await bus.notify("live_state", {})  # another platform going live doesn't restart it
+    await asyncio.sleep(0.05)
+    assert len(FakeWorker.instances) == 1 and not FakeWorker.instances[0].stopped
+
+    live["on"] = False
+    await bus.notify("live_state", {})
+    await wait_for(lambda: state(status)["state"] == "disabled")
+    assert FakeWorker.instances[0].stopped
+
+    await settings.update("transcription", {"only_while_live": False})
+    await wait_for(lambda: state(status)["state"] == "connected")
+    assert len(FakeWorker.instances) == 2
+    await conn.stop()
+
+
 async def test_crash_restarts_and_gpu_crash_falls_back_to_cpu(env):
     db, bus, settings, status, *_ = env
     await settings.update("transcription", {"enabled": True})
@@ -263,7 +291,7 @@ def app_client(bootstrap: Bootstrap, secrets):
 def test_app_publishes_and_stores_voice(app_client: TestClient, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("stream_hub.api.transcription.missing_modules", lambda: [])
     hub = app_client.app.state.hub
-    r = app_client.put("/api/settings/transcription", json={"enabled": True, "input_device": "Mic (MME)"})
+    r = app_client.put("/api/settings/transcription", json={"enabled": True, "input_device": "Mic (MME)", "only_while_live": False})
     assert r.status_code == 200
     assert r.json()["values"]["input_device"] == "Mic (MME)"
     assert "input_device" not in [f["name"] for f in r.json()["fields"]]  # picked from the device list instead
@@ -330,7 +358,7 @@ async def test_probe_times_out_and_reports_bad_output(monkeypatch: pytest.Monkey
 def test_real_worker_blocked_in_tests(client: TestClient):
     """The autouse guard keeps the real transcriber (microphone, GPU) from starting."""
     hub = client.app.state.hub
-    client.put("/api/settings/transcription", json={"enabled": True})
+    client.put("/api/settings/transcription", json={"enabled": True, "only_while_live": False})
     deadline = time.monotonic() + 5
     while True:
         s = next(s for s in client.get("/api/snapshot").json()["status"] if s["name"] == "transcription")

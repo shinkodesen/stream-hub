@@ -9,6 +9,9 @@ its segments as ``transcript`` events.
   (``{"processing": true, "since"}``), so the feed can show "Transcribing…".
 - If the worker dies while first running the model on the GPU, the next
   start uses the CPU, so a broken CUDA install doesn't crash-loop.
+- With "Only while live" on, the worker runs only while a stream is live:
+  it starts when the first platform goes live and stops when the last one
+  goes offline, freeing the GPU between streams.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ log = logging.getLogger(__name__)
 WORKER_FIELDS = frozenset(
     {
         "enabled", "input_device", "model", "device", "language", "beam_size", "vad_threshold",
-        "min_silence_ms", "max_segment_seconds", "condition_on_previous_text",
+        "min_silence_ms", "max_segment_seconds", "condition_on_previous_text", "only_while_live",
     }
 )
 
@@ -51,9 +54,13 @@ class TranscriptionConnector(Connector):
         status: StatusRegistry,
         settings: SettingsService,
         worker_factory: Callable[[WorkerConfig], WorkerHandle] | None = None,
+        is_live: Callable[[], bool] = lambda: True,
     ) -> None:
         super().__init__(bus, status)
         self.settings = settings
+        self.is_live = is_live
+        self._was_live = is_live()
+        bus.on_notice("live_state", self._on_live_state)
         self.worker_factory: Callable[[WorkerConfig], WorkerHandle] = worker_factory or ProcessWorker
         self.info: dict[str, Any] = {}  # the worker's last "ready" message
         self.processing = False
@@ -62,6 +69,8 @@ class TranscriptionConnector(Connector):
     def configured(self) -> str | None:
         if not self.settings.transcription.enabled:
             return "Turned off in Settings, Transcription"
+        if self.settings.transcription.only_while_live and not self.is_live():
+            return "Waiting for the stream to go live"
         return None
 
     def worker_config(self) -> WorkerConfig:
@@ -162,4 +171,13 @@ class TranscriptionConnector(Connector):
         if data.get("section") in self.watches and WORKER_FIELDS & set(data.get("changed", ())):
             self._force_cpu = False
             self.log.info("Transcription settings changed; restarting the transcriber")
+            self.request_restart()
+
+    async def _on_live_state(self, data: dict[str, Any]) -> None:
+        live = self.is_live()
+        if live == self._was_live:
+            return
+        self._was_live = live
+        if self.settings.transcription.enabled and self.settings.transcription.only_while_live:
+            self.log.info("Stream %s; %s the transcriber", "live" if live else "offline", "starting" if live else "stopping")
             self.request_restart()

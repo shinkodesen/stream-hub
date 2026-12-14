@@ -1,0 +1,59 @@
+/* Shared theme. Widgets use these variables, so one change restyles everything.
+ * Every page is transparent: only widget content is drawn over your scene. */
+:root {
+  --sbo-font: 'Segoe UI', system-ui, sans-serif;
+  --sbo-size: 24px;
+  --sbo-color: #ffffff;
+  --sbo-align: left;
+  --sbo-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+  --sbo-bg: transparent;
+  --sbo-accent: #ffb000;
+  --sbo-twitch: #9146ff;
+  --sbo-youtube: #ff0033;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+#root,
+.sbo-box {
+  font-family: var(--sbo-font);
+  font-size: var(--sbo-size);
+  color: var(--sbo-color);
+  text-align: var(--sbo-align);
+  text-shadow: var(--sbo-shadow);
+  background: var(--sbo-bg);
+  box-sizing: border-box;
+}
+
+#root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* Connection badge (?debug=1). */
+.sbo-debug-badge {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 10000;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font: 12px/1.3 system-ui, sans-serif;
+  text-shadow: none;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.75);
+  border-left: 4px solid #888;
+}
+.sbo-debug-badge[data-state='connected'] { border-left-color: #2f9e44; }
+.sbo-debug-badge[data-state='connecting'] { border-left-color: #f08c00; }
+.sbo-debug-badge[data-state='disconnected'],
+.sbo-debug-badge[data-state='error'] { border-left-color: #e03131; }

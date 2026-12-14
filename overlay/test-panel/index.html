@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Overlay test panel</title>
+  <style>
+    body { margin: 0; padding: 24px; font: 15px/1.4 system-ui, sans-serif; color: #e9ecef; background: #16171b; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    h2 { margin: 24px 0 4px; font-size: 17px; }
+    p { margin: 0 0 10px; color: #adb5bd; max-width: 60em; }
+    code { color: #ffd43b; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      padding: 8px 12px; border: 1px solid #343a40; border-radius: 6px;
+      font: inherit; color: #f1f3f5; background: #25262b; cursor: pointer;
+    }
+    button:hover { border-color: #ffb000; }
+    .result { min-height: 1.4em; margin-top: 8px; font-size: 13px; color: #868e96; }
+    .result.error { color: #ff8787; }
+  </style>
+</head>
+<body>
+  <h1>Overlay test panel</h1>
+  <p>Fires fake events at every open overlay page. Open the debug page next to this one to watch them arrive:
+    <a href="../debug/" style="color:#74c0fc">/overlay/debug/</a>.</p>
+
+  <h2>Through Stream Hub</h2>
+  <p>Sends a fake event through the real pipeline, like the dashboard's fake-event button. Every overlay page
+    connected to Stream Hub gets it (the event also shows in the dashboard feed, marked as fake).</p>
+  <div class="buttons" id="hub-buttons"></div>
+  <div class="result" id="hub-result"></div>
+
+  <h2>Mock pages</h2>
+  <p>Plays an event on pages opened with <code>?mock=1</code> in this same browser, without Stream Hub.
+    (OBS sources don't receive these; use the buttons above for OBS.)</p>
+  <div class="buttons" id="mock-buttons"></div>
+  <div class="result" id="mock-result"></div>
+
+  <script src="../core/sbo.js"></script>
+  <script src="../core/config.js"></script>
+  <script src="../core/mock.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const { el } = SBO;
+      const hubButtons = document.getElementById('hub-buttons');
+      const hubResult = document.getElementById('hub-result');
+      const mockButtons = document.getElementById('mock-buttons');
+      const mockResult = document.getElementById('mock-result');
+
+      function show(node, text, error) {
+        node.textContent = text;
+        node.classList.toggle('error', Boolean(error));
+      }
+
+      // Stream Hub's own list of fake kinds, so this panel matches the dashboard.
+      if (location.protocol.startsWith('http')) {
+        fetch('/api/dev/fake-kinds')
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+          .then((kinds) => {
+            for (const { kind, label } of kinds) {
+              hubButtons.append(el('button', { type: 'button', text: label, onclick: () => send(kind, label) }));
+            }
+          })
+          .catch((err) => show(hubResult, `Couldn't load Stream Hub's fake events: ${err.message}`, true));
+      } else {
+        show(hubResult, 'Open this page from Stream Hub (http://localhost:3000/overlay/test-panel/) to use these.', true);
+      }
+
+      function send(kind, label) {
+        fetch('/api/dev/fake-event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind }),
+        })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+          .then(() => show(hubResult, `Sent: ${label}`))
+          .catch((err) => show(hubResult, `Failed: ${err.message}`, true));
+      }
+
+      const channel = 'BroadcastChannel' in window ? new BroadcastChannel(SBO.mock.CHANNEL) : null;
+      for (const [kind, [label]] of Object.entries(SBO.mock.KINDS)) {
+        mockButtons.append(el('button', {
+          type: 'button',
+          text: label,
+          onclick: () => {
+            if (!channel) return show(mockResult, 'This browser has no BroadcastChannel.', true);
+            channel.postMessage({ kind });
+            show(mockResult, `Played on mock pages: ${label}`);
+          },
+        }));
+      }
+    })();
+  </script>
+</body>
+</html>

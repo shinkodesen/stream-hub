@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -184,6 +184,16 @@ class Hub:
         }
 
 
+class OverlayFiles(StaticFiles):
+    """Overlay files with `Cache-Control: no-cache`: OBS's browser keeps pages
+    cached for a long time, and an edited widget should show up on the next refresh."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>Stream Hub</title>
 <body style="font-family:system-ui;background:#111;color:#ddd;padding:3rem;max-width:40rem">
 <h1>Stream Hub is running</h1>
@@ -267,6 +277,20 @@ def create_app(
     app.include_router(touchportal_router)
     app.include_router(automations_router)
     app.include_router(ws_router)
+
+    # OBS overlay pages, served as-is (no build step). Mounted before the
+    # dashboard's catch-all "/" so it isn't shadowed.
+    overlay_dir = bootstrap.overlay_path
+    if overlay_dir.is_dir():
+
+        @app.get("/overlay", include_in_schema=False)
+        async def overlay_root(request: Request) -> RedirectResponse:
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"/overlay/{query}")
+
+        app.mount("/overlay", OverlayFiles(directory=overlay_dir, html=True), name="overlay")
+    else:
+        log.info("No overlay folder at %s; /overlay/ is off", overlay_dir)
 
     if (STATIC_DIR / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

@@ -338,6 +338,8 @@ export interface ObsMeter {
   db: number | null
   /** every audio input's level (0..1), for the mixer */
   levels?: Record<string, number>
+  /** every audio input's [magnitude dB, peak dB] per channel (null: silent), for OBS-style meters */
+  channels?: Record<string, (number | null)[][]>
 }
 
 export const EMPTY_OBS: ObsState = {

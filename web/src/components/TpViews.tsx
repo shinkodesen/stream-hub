@@ -108,12 +108,63 @@ function sceneAudio(obs: ObsState, scene: string | null): string[] {
   return out
 }
 
+/** dB (-60..0, like OBS's meters) to 0..1 up the bar. */
+const meterPos = (db: number | null | undefined) => (db == null ? 0 : Math.min(1, Math.max(0, (db + 60) / 60)))
+const PEAK_HOLD_MS = 1500
+const SCALE = [0, -10, -20, -30, -40, -50, -60]
+
 /**
- * A vertical fader: drag anywhere on the track (pointer events, so it works
- * the same with a finger in Touch Portal's web view and with a mouse). The
- * level meter runs up the middle of the track.
+ * OBS-style meters: one bar per channel (left and right for stereo), green up
+ * to -20 dB, yellow to -9 dB, red above, drawn dim behind and bright up to the
+ * peak, with a line holding each channel's recent peak.
+ *
+ * Kept light for the tablet's web view: two moving parts per channel (the
+ * level and the peak line), each a short CSS transform glide between the
+ * 10-a-second updates.
  */
-function VFader({ name, mul, level, muted, onSet }: { name: string; mul: number; level: number; muted: boolean; onSet: (mul: number) => void }) {
+function DualMeter({ channels, muted, scale, mono, horizontal = false }: { channels: (number | null)[][] | undefined; muted: boolean; scale: boolean; mono: boolean; horizontal?: boolean }) {
+  const holds = useRef<{ db: number; at: number }[]>([])
+  const now = Date.now()
+  const peaks = (channels ?? []).map(([, p]) => p).filter((p): p is number => p != null)
+  // Mono: one bar at the loudest channel's peak, and no peak line (one moving part).
+  const chans = mono
+    ? [[null, peaks.length ? Math.max(...peaks) : null]]
+    : channels && channels.length ? channels.slice(0, 2) : [[null, null], [null, null]]
+  const bars = chans.map(([, peak], i) => {
+    const h = holds.current[i]
+    if (peak != null && (!h || peak >= h.db || now - h.at > PEAK_HOLD_MS)) holds.current[i] = { db: peak, at: now }
+    else if (h && now - h.at > PEAK_HOLD_MS) holds.current[i] = { db: -60, at: now }
+    return { peak: meterPos(peak), hold: meterPos(holds.current[i]?.db) }
+  })
+  return (
+    <div className={`tp-meters${muted ? ' muted' : ''}`} aria-hidden>
+      {scale && (
+        <div className="tp-scale">
+          {SCALE.map((db) => (
+            <span key={db} style={{ bottom: `${meterPos(db) * 100}%` }}>{db}</span>
+          ))}
+        </div>
+      )}
+      {bars.map((b, i) => (
+        <div key={i} className="tp-meter-bar">
+          <span className="tp-meter-cover" style={{ transform: horizontal ? `translateX(${b.peak * 100}%)` : `translateY(${-b.peak * 100}%)` }} />
+          {!mono && (
+            <span className="tp-meter-track hold" style={{ transform: horizontal ? `translateX(${b.hold * 100}%)` : `translateY(${(1 - b.hold) * 100}%)`, opacity: b.hold > 0 ? 1 : 0 }}>
+              <span className="tp-meter-hold" />
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * A vertical fader: drag anywhere on it (pointer events, so it works the same
+ * with a finger in Touch Portal's web view and with a mouse). Drawn thin like
+ * OBS's slider; the touch area is wider than the groove.
+ */
+function VFader({ name, mul, muted, onSet, horizontal = false }: { name: string; mul: number; muted: boolean; onSet: (mul: number) => void; horizontal?: boolean }) {
   // While dragging, the fader follows the finger, not OBS's echo of earlier values.
   const [drag, setDrag] = useState<number | null>(null)
   const track = useRef<HTMLDivElement>(null)
@@ -128,9 +179,10 @@ function VFader({ name, mul, level, muted, onSet }: { name: string; mul: number;
       onSet(toMul(p))
     }, wait)
   }
-  const at = (clientY: number) => {
+  const at = (e: { clientX: number; clientY: number }) => {
     const r = track.current!.getBoundingClientRect()
-    return Math.min(1, Math.max(0, (r.bottom - clientY) / r.height))
+    const p = horizontal ? (e.clientX - r.left) / r.width : (r.bottom - e.clientY) / r.height
+    return Math.min(1, Math.max(0, p))
   }
   const end = () => {
     if (drag !== null) send(drag, true)
@@ -139,48 +191,50 @@ function VFader({ name, mul, level, muted, onSet }: { name: string; mul: number;
   return (
     <div
       ref={track}
-      className={`tp-vfader${muted ? ' muted' : ''}`}
+      className={`tp-vfader${horizontal ? ' horiz' : ''}${muted ? ' muted' : ''}`}
       role="slider"
       tabIndex={0}
       aria-label={`${name} volume`}
-      aria-orientation="vertical"
+      aria-orientation={horizontal ? 'horizontal' : 'vertical'}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pos * 100)}
       aria-valuetext={`${formatDb(toMul(pos))} dB`}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
-        const p = at(e.clientY)
+        const p = at(e)
         setDrag(p)
         send(p)
       }}
       onPointerMove={(e) => {
         if (drag === null) return
-        const p = at(e.clientY)
+        const p = at(e)
         setDrag(p)
         send(p)
       }}
       onPointerUp={end}
       onPointerCancel={end}
       onKeyDown={(e) => {
-        const step = e.key === 'ArrowUp' ? 0.02 : e.key === 'ArrowDown' ? -0.02 : 0
+        const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 0.02 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -0.02 : 0
         if (!step) return
         e.preventDefault()
         send(Math.min(1, Math.max(0, toPos(mul) + step)), true)
       }}
     >
-      <span className="tp-vfader-fill" style={{ height: `${pos * 100}%` }} />
-      <span className="tp-vmeter" style={{ height: `${Math.round(level * 100)}%` }} aria-hidden />
-      <span className="tp-vfader-knob" style={{ bottom: `${pos * 100}%` }} aria-hidden />
+      <span className="tp-vfader-groove" aria-hidden>
+        <span className="tp-vfader-fill" style={horizontal ? { width: `${pos * 100}%` } : { height: `${pos * 100}%` }} />
+      </span>
+      <span className="tp-vfader-knob" style={horizontal ? { left: `${pos * 100}%` } : { bottom: `${pos * 100}%` }} aria-hidden />
     </div>
   )
 }
 
 /**
- * Channel strips side by side: the mic first, then the current scene's audio.
- * ?inputs=a,b,c shows exactly those audio sources instead, in that order,
- * whatever the scene. ?labels=x,y,z gives them short names (same order), for
- * a narrow tile; the mic is always "Mic".
+ * Channel strips side by side, laid out like OBS's vertical mixer: name, volume,
+ * the meters next to the fader, then mute. The mic first, then the current
+ * scene's audio. ?inputs=a,b,c shows exactly those audio sources instead, in
+ * that order, whatever the scene. ?labels=x,y,z gives them short names (same
+ * order), for a narrow tile; the mic is always "Mic".
  */
 export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: boolean; params?: URLSearchParams }) {
   const [run, error] = useAction()
@@ -195,28 +249,35 @@ export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: 
   const short = (params?.get('labels') ?? '').split(',').map((s) => s.trim())
   const label = (name: string) => (name === mic ? 'Mic' : short[pinned.indexOf(name)] || name)
   const micMuted = Boolean(mic && inputs.get(mic)?.muted)
+  // The dB scale only on the first strip, as OBS does once per mixer, and not when strips are narrow.
+  const wide = typeof window !== 'undefined' && window.innerWidth / Math.max(1, strips.length) >= 52
+  // One bar per source by default (lightest for a tablet); ?meters=2 for left and right.
+  const mono = params?.get('meters') !== '2'
+  // ?layout=h: one row per source, like OBS's horizontal mixer.
+  const horizontal = params?.get('layout') === 'h'
 
   return (
-    <div className={`tp-view tp-mixer${micMuted ? ' mic-muted' : ''}`}>
+    <div className={`tp-view tp-mixer${horizontal ? ' horiz' : ''}${micMuted ? ' mic-muted' : ''}`}>
       <div className="tp-mixer-head">
         <span>{obs.current_scene ?? 'Mixer'}</span>
         {micMuted && <span className="tp-mixer-alert">MIC MUTED</span>}
       </div>
       <div className="tp-strips">
-        {strips.map((name) => {
+        {strips.map((name, i) => {
           const input = inputs.get(name)
           const muted = Boolean(input?.muted)
           const mul = input?.volume_mul ?? 1
           return (
             <div key={name} className={`tp-strip${muted ? ' muted' : ''}${name === mic ? ' mic' : ''}`}>
-              <span className="tp-strip-db">{formatDb(mul)}</span>
-              <VFader
-                name={name}
-                mul={mul}
-                muted={muted}
-                level={muted ? 0 : (meter?.levels?.[name] ?? 0)}
-                onSet={(m) => void run('/api/obs/volume', { input: name, mul: m })}
-              />
+              <span className="tp-strip-name" title={name}>{label(name)}</span>
+              <span className="tp-strip-db">{formatDb(mul)}<span className="tp-unit"> dB</span></span>
+              <div className="tp-strip-body">
+                <DualMeter channels={meter?.channels?.[name]} muted={muted} scale={!horizontal && wide && i === 0} mono={mono} horizontal={horizontal} />
+                {/* The mic gets no fader: its level is set once, it only needs mute. */}
+                {name !== mic && (
+                  <VFader name={name} mul={mul} muted={muted} horizontal={horizontal} onSet={(m) => void run('/api/obs/volume', { input: name, mul: m })} />
+                )}
+              </div>
               <button
                 type="button"
                 className={`tp-mute${muted ? ' on' : ''}`}
@@ -226,7 +287,6 @@ export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: 
               >
                 {muted ? '🔇' : '🔊'}
               </button>
-              <span className="tp-strip-name" title={name}>{label(name)}</span>
             </div>
           )
         })}

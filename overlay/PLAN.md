@@ -191,7 +191,7 @@ One 1920×1080 Browser Source that puts the widgets in a standard layout on a tr
 - **Removals**: deleted messages, timeouts, bans and chat clears remove the matching messages (needs 5.4).
 - Options: maximum messages shown, fade-out after N seconds, hide `!commands`, hide or dim bots (`user.is_bot`, using the hub's bot list), extra ignored users, font size, and layout (stacked or side-by-side).
 - Escapes all HTML to block injection. Long words wrap.
-- Extras: highlighted messages for first-time chatters and channel-point "highlight my message".
+- Channel-point "highlight my message" gets an accent edge, and cheers a purple one. Twitch's chat events have no first-time-chatter flag, so that highlight isn't possible from EventSub.
 - **YouTube delay:** the hub checks YouTube chat at most every 10 s by default, to save quota. On stream, YouTube messages arrive in small bursts. Lowering the hub's *check chat at most every* setting reduces this but costs more quota (see the hub's §6 quota numbers).
 
 ### 4.2 Full-page alert system
@@ -302,7 +302,7 @@ All in the stream-hub repo, following its existing patterns (connector interface
 - **Chat removals:**
   - Twitch: subscribe to `channel.chat.message_delete`, `channel.chat.clear` and `channel.chat.clear_user_messages` (covers timeouts and bans). They need `user:read:chat`, which the hub already asks for; check this against Twitch's docs when building.
   - YouTube: stop skipping `messageDeletedEvent` and `userBannedEvent`.
-  - Both map to new kinds `chat_delete` (`message_id`) and `chat_clear` (`user_id`, or everyone). They're live-only (not stored) and also hide the messages in the dashboard feed.
+  - Both map to new kinds `chat_delete` (`message_id`) and `chat_clear` (`user_id`, or everyone). They're live-only (not stored). The dashboard feed strikes the messages through ("removed by a moderator") rather than hiding them, so the streamer still sees what was removed.
 - **Twitch badge images:** the hub currently keeps only each badge's `set_id` (`eventsub.py`), which drops the version (for example the sub-badge month tier). It needs to keep `set_id/id` too, in a new field so the dashboard isn't affected. It then fetches the global and channel badge sets from Helix once (and on reconnect) and gives the overlay a lookup from badge and version to image URL.
 - **Chat commands:** a command handler on the bus reads `chat` events from Twitch and YouTube. It checks permissions from badges (broadcaster/owner, moderator), applies a per-command cooldown, and calls `OverlayCommands`. Optional confirmation replies go through Streamer.bot's `Hub: Send Chat`, never directly. Commands never trigger from the bot's own messages.
 
@@ -374,3 +374,16 @@ Each widget is added to the all-in-one default layout in the phase it is built. 
 | Chat commands | Handled by **Stream Hub**. Replies (optional) go through Streamer.bot. |
 | Look / theme | Still open. Placeholder theme through CSS variables in `core/base.css`, easy to change later. |
 | Code location | **In the stream-hub repo**: overlay files in `overlay/`, hub changes in `src/stream_hub/`. The hub's *Overlay folder* setting defaults to `overlay/` and can point elsewhere. |
+
+**Phase 2 status:** built on the branch `overlay-phase-2`.
+- **Hub**:
+  - Twitch subscribes to `channel.chat.message_delete`, `channel.chat.clear_user_messages` and `channel.chat.clear` (v1, `user:read:chat`, already granted). They map to `chat_delete` (`message_id` is the hub id of the chat message, `twitch-chat-…`) and `chat_clear` (`user_id`, or none for the whole chat).
+  - YouTube maps `messageDeletedEvent` to `chat_delete` (`youtube-…`) and `userBannedEvent` to `chat_clear` (with `ban` and `seconds`).
+  - Chat users carry `badge_ids` (`subscriber/12`) next to `badges`, and channel-point highlighted messages carry `highlighted`.
+  - `twitch/badges.py` loads the global and channel badge images from Helix every 6 hours (channel badges win), keeping the old images if Helix fails. The overlay `hello` includes them, and changes arrive as a `badges` message.
+  - Fakes: "Delete last chat message", "Time out last chatter" and "Clear Twitch chat".
+  - Tests for all of the above; 313 pass.
+- **Dashboard**: removals strike the message through, live only (a reload shows it normally again).
+- **Overlay**: `chat/` (standalone page + widget), in the all-in-one page. Options: `max`, `fade`, `hideCommands`, `bots` (show/dim/hide), `ignore`, `platforms`, `layout` (inline/stacked), `rows` (boxed/plain), `badges`, `icons`, `notices`, `superchats`. Badges without an image (YouTube, or before Twitch images load) show as small coloured letters. The mock and test panel gained removals, a long message and a highlighted message.
+- **Checked in a browser** against the test hub: fake chat, emotes, replies, bot, Super Chat and notice render; delete removes one message, a timeout removes that user's messages, a Twitch clear leaves YouTube chat; `max`, `fade`, `stacked` and `hideCommands` work; badge images replace labels; the narrow all-in-one chat box wraps the Super Chat amount; the dashboard strikes deleted messages through.
+- **Not checked yet**: real Twitch and YouTube chat (real badge images, real deletions) and OBS itself. These need the real hub restarted on this branch.

@@ -7,6 +7,8 @@ stream, so it gets a filtered view of the bus:
   Never your voice transcript, markers, connector status, OBS state or settings.
 - ``live`` messages (per-platform live state with start times) instead of the
   dashboard's ``live_state`` notice.
+- ``badges`` messages when the Twitch badge images change.
+- ``sound`` messages ({id, file, url, volume}) when a deck button plays a sound.
 - Everything else is dropped.
 
 Anything not listed here stays private: a new event kind or notice is hidden
@@ -27,6 +29,8 @@ PUBLIC_KINDS: frozenset[str] = frozenset(
     for k in (
         EventKind.CHAT,
         EventKind.CHAT_NOTICE,
+        EventKind.CHAT_DELETE,
+        EventKind.CHAT_CLEAR,
         EventKind.FOLLOW,
         EventKind.SUBSCRIBE,
         EventKind.RESUB,
@@ -70,7 +74,12 @@ def snapshot(hub: Hub) -> dict[str, Any]:
     so a page that connects or reconnects has nothing to replay as alerts."""
     from . import __version__
 
-    return {"version": __version__, "protocol": PROTOCOL, "live": live_info(hub)}
+    return {
+        "version": __version__,
+        "protocol": PROTOCOL,
+        "live": live_info(hub),
+        "badges": {"twitch": hub.twitch.badges.images},
+    }
 
 
 def to_overlay(message: dict[str, Any], hub: Hub) -> dict[str, Any] | None:
@@ -81,4 +90,8 @@ def to_overlay(message: dict[str, Any], hub: Hub) -> dict[str, Any] | None:
         return message if is_public_event(data) else None
     if kind == "live_state":
         return {"type": "live", "data": live_info(hub)}
+    if kind == "overlay.sound":  # a deck button: the sound widget plays it
+        return {"type": "sound", "data": message.get("data") or {}}
+    if kind == "twitch.badges":
+        return {"type": "badges", "data": {"twitch": (message.get("data") or {}).get("images") or {}}}
     return None

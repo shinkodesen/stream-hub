@@ -183,6 +183,71 @@ async def test_event_mapping(env: Env):
     assert env.of(EventKind.REDEMPTION)[0].payload == {"reward": "Pick a song", "cost": 500, "input": "lofi"}
 
 
+async def test_subscribes_to_chat_removals(env: Env):
+    await until(lambda: env.status()["state"] == "connected")
+    by_type = {s["type"]: s for s in env.twitch.subscriptions}
+    for sub_type in ("channel.chat.message_delete", "channel.chat.clear_user_messages", "channel.chat.clear"):
+        assert by_type[sub_type]["version"] == "1"
+        assert by_type[sub_type]["condition"] == {"broadcaster_user_id": USER_ID, "user_id": USER_ID}
+
+
+async def test_chat_removals(env: Env):
+    await until(lambda: env.status()["state"] == "connected")
+    channel = {"broadcaster_user_id": USER_ID, "broadcaster_user_login": "streamer", "broadcaster_user_name": "Streamer"}
+    target = {"target_user_id": "42", "target_user_login": "pixelpaws", "target_user_name": "PixelPaws"}
+    await env.server.notify("channel.chat.message_delete", {**channel, **target, "message_id": "abc-123"})
+    await env.server.notify("channel.chat.clear_user_messages", {**channel, **target})
+    await env.server.notify("channel.chat.clear", channel)
+    await until(lambda: len(env.of(EventKind.CHAT_DELETE)) + len(env.of(EventKind.CHAT_CLEAR)) == 3)
+
+    delete = env.of(EventKind.CHAT_DELETE)[0]
+    # message_id is the hub id of the chat message, so consumers match it directly.
+    assert delete.payload == {"message_id": "twitch-chat-abc-123"}
+    assert delete.user is not None and delete.user.id == "42"
+    user_clear, full_clear = env.of(EventKind.CHAT_CLEAR)
+    assert user_clear.payload == {"user_id": "42"} and user_clear.user.display_name == "PixelPaws"
+    assert full_clear.payload == {} and full_clear.user is None
+    # Removals are live only: nothing is stored.
+    assert not [r for r in await env.hub.db.feed(limit=50) if r["kind"] in ("chat_delete", "chat_clear")]
+
+
+async def test_chat_badge_versions_and_highlights(env: Env):
+    await until(lambda: env.status()["state"] == "connected")
+    await env.server.notify("channel.chat.message", {
+        **CHAT, "message_id": "hl-1", "message_type": "channel_points_highlighted",
+        "badges": [{"set_id": "subscriber", "id": "12", "info": "14"}, {"set_id": "moderator", "id": "1", "info": ""}],
+    })
+    await until(lambda: bool(env.of(EventKind.CHAT)))
+    e = env.of(EventKind.CHAT)[0]
+    assert e.user.badges == ["subscriber", "moderator"]  # unchanged for the dashboard
+    assert e.user.badge_ids == ["subscriber/12", "moderator/1"]
+    assert e.payload["highlighted"] is True
+
+
+async def test_badge_images_load_with_channel_badges_winning(env: Env):
+    notices: list[dict[str, Any]] = []
+
+    async def on_badges(data: dict[str, Any]) -> None:
+        notices.append(data)
+
+    env.hub.bus.on_notice("twitch.badges", on_badges)
+    await until(lambda: bool(env.hub.twitch.badges.images))
+    images = env.hub.twitch.badges.images
+    assert images["subscriber/12"]["url"].endswith("/chan-12/1")  # channel badge beats the global one
+    assert images["subscriber/0"]["url2x"].endswith("/global-0/2")
+    assert images["moderator/1"]["title"] == "global 1"
+    await until(lambda: bool(notices))
+    assert notices[-1]["images"] == images
+
+
+async def test_badge_failure_keeps_previous_images(env: Env):
+    await until(lambda: bool(env.hub.twitch.badges.images))
+    before = dict(env.hub.twitch.badges.images)
+    env.twitch.badges_fail = True
+    assert await env.hub.twitch.badges.load(USER_ID) is False
+    assert env.hub.twitch.badges.images == before
+
+
 def notice(notice_type: str, details: dict[str, Any] | None, message: str = "", **extra: Any) -> dict[str, Any]:
     return {
         "chatter_user_id": "7", "chatter_user_login": "fan", "chatter_user_name": "Fan",

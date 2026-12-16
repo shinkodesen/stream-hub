@@ -99,8 +99,9 @@ export function FeedRow({ e, bot = false, dimBots = true, time: timeText }: { e:
 
   if (e.kind === 'chat') {
     const reply: { user?: string; text?: string } | undefined = e.payload.reply_to
+    const removed = Boolean(e.payload.removed)
     return (
-      <div className={`row row-chat${bot && dimBots ? ' row-bot' : ''}`}>
+      <div className={`row row-chat${bot && dimBots ? ' row-bot' : ''}${removed ? ' row-deleted' : ''}`}>
         {time}
         {bot ? (
           <span className="icon" role="img" aria-label={`${PLATFORM_LABELS[e.platform] ?? e.platform} bot`} title={PLATFORM_LABELS[e.platform]}>🤖</span>
@@ -115,7 +116,8 @@ export function FeedRow({ e, bot = false, dimBots = true, time: timeText }: { e:
           )}
           <UserName e={e} />
           <span className="sep">: </span>
-          <ChatText e={e} />
+          <span className="chat-text"><ChatText e={e} /></span>
+          {removed && <span className="removed">removed by a moderator</span>}
         </span>
       </div>
     )

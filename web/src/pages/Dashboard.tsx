@@ -134,10 +134,16 @@ function groupVoice(events: HubEvent[]): (HubEvent | HubEvent[])[] {
   return items
 }
 
-function Feed({ hub }: { hub: HubState }) {
+/**
+ * compact: the bare feed for a small embedded view (the Touch Portal panel):
+ * no header, filter chips, pinned rows or reply box, and its filters come from the caller.
+ */
+function Feed({ hub, compact }: { hub: HubState; compact?: { filters: Record<Filter, boolean> } }) {
   const feed = hub.feed
-  const [filters, toggle] = useFilters()
-  const [showLowConfidence, toggleLowConfidence] = useStoredFlag('feedShowLowConfidence', false)
+  const [storedFilters, toggle] = useFilters()
+  const filters = compact?.filters ?? storedFilters
+  const [storedLowConfidence, toggleLowConfidence] = useStoredFlag('feedShowLowConfidence', false)
+  const showLowConfidence = compact ? false : storedLowConfidence
   const listRef = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const now = useNow(1000)
@@ -153,7 +159,7 @@ function Feed({ hub }: { hub: HubState }) {
   // Your voice reads as one entry until chat or an event comes in.
   const items = useMemo(() => groupVoice(visible), [visible])
   const transcribing = hub.transcribing && filters.voice
-  const pinned = visible.filter((e) => isPinnable(e, rules) && now - Date.parse(e.ts) < PIN_MS)
+  const pinned = compact ? [] : visible.filter((e) => isPinnable(e, rules) && now - Date.parse(e.ts) < PIN_MS)
   const row = (e: HubEvent, key: string) => (
     <FeedRow key={key} e={e} bot={isBot(e, rules)} dimBots={rules.prefs.bot_messages === 'dim'} />
   )
@@ -166,6 +172,28 @@ function Feed({ hub }: { hub: HubState }) {
   const onScroll = () => {
     const el = listRef.current
     if (el) setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40)
+  }
+
+  if (compact) {
+    return (
+      <section className="feed-card panel-feed">
+        <div className="feed" ref={listRef} onScroll={onScroll}>
+          {visible.length === 0 && !transcribing ? (
+            <p className="panel-empty muted">{hub.connected ? 'Waiting for chat…' : 'Connecting to Stream Hub…'}</p>
+          ) : (
+            items.map((item) =>
+              Array.isArray(item) ? <VoiceGroupRow key={item[0].id} segments={item} /> : row(item, item.id),
+            )
+          )}
+          {transcribing && <TranscribingRow since={hub.transcribingSince} />}
+        </div>
+        {!atBottom && (
+          <button className="jump" onClick={() => setAtBottom(true)}>
+            Latest
+          </button>
+        )}
+      </section>
+    )
   }
 
   return (
@@ -333,6 +361,23 @@ function FakeEvents() {
       </div>
       {error && <p className="error small">{error}</p>}
     </section>
+  )
+}
+
+/**
+ * The chat feed alone, filling the window: for Touch Portal's web view control
+ * (or any small embedded browser), at /tp/chat. Options are query parameters:
+ * hide=events,voice,chat (comma-separated), font=16 (px), time=1 (show clock times).
+ */
+export function ChatPanel({ hub, params }: { hub: HubState; params: URLSearchParams }) {
+  const hidden = new Set((params.get('hide') ?? '').split(',').map((s) => s.trim()))
+  const filters: Record<Filter, boolean> = { voice: !hidden.has('voice'), chat: !hidden.has('chat'), events: !hidden.has('events') }
+  const font = Number(params.get('font'))
+  const style = font >= 8 && font <= 40 ? { fontSize: `${font}px` } : undefined
+  return (
+    <div className={`chat-panel${params.get('time') === '1' ? '' : ' no-time'}`} style={style}>
+      <Feed hub={hub} compact={{ filters }} />
+    </div>
   )
 }
 

@@ -1,5 +1,6 @@
 import asyncio
 import time
+from datetime import timedelta
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -14,13 +15,14 @@ from conftest import BASE_URL
 from stream_hub.app import Hub, create_app
 from stream_hub.config import Bootstrap
 from stream_hub.connectors.obs import (
+    format_timecode,
     EVENT_SUBSCRIPTIONS,
     SUB_INPUT_VOLUME_METERS,
     meter_level,
     output_state,
     peak_db,
 )
-from stream_hub.models import HubEvent
+from stream_hub.models import HubEvent, utcnow
 from stream_hub.secret_store import MemorySecretStore
 
 
@@ -223,8 +225,42 @@ async def test_stats_warnings_follow_thresholds(env: Env):
     env.obs.stream_frames.update(outputTotalFrames=300, outputSkippedFrames=10)
     await obs._poll_stats()
     assert obs.stats["dropped_pct"] == 5.0 and obs.stats["dropped_frames"] == 10
-    assert obs.stats["stream_timecode"] == "00:01:00.000"
+    # Counted from the start, not OBS's frame-based timecode (which says 00:01:00 here).
+    assert obs.stats["stream_timecode"].startswith("00:00:0")
     assert [w["key"] for w in obs.warnings] == ["dropped"]
+
+
+async def test_stream_time_counts_from_the_start(env: Env):
+    await env.connected()
+    obs = env.hub.obs
+    # Already streaming when Stream Hub connects: start from when the platforms went live.
+    obs.live_since = lambda: utcnow() - timedelta(hours=2, minutes=3, seconds=4)
+    env.obs.streaming = True
+    await obs._load_outputs()
+    await obs._poll_stats()
+    assert obs.stats["stream_timecode"].startswith("02:03:04")
+
+    # Restarting the stream restarts the count; stopping clears it.
+    await env.obs.emit("StreamStateChanged", {"outputActive": False, "outputState": "OBS_WEBSOCKET_OUTPUT_STOPPED"})
+    await until(lambda: obs.stream_since is None)
+    await env.obs.emit("StreamStateChanged", {"outputActive": True, "outputState": "OBS_WEBSOCKET_OUTPUT_STARTED"})
+    await until(lambda: obs.stream_since is not None)
+    obs.stream_since -= timedelta(seconds=10)
+    await obs._poll_stats()
+    assert obs.stats["stream_timecode"].startswith("00:00:1")
+
+    # Not live on any platform: fall back to OBS's reported duration.
+    obs.stream_since = None
+    obs.live_since = lambda: None
+    env.obs.stream_frames.update(outputDuration=65_000)
+    await obs._load_outputs()
+    await obs._poll_stats()
+    assert obs.stats["stream_timecode"].startswith("00:01:05")
+
+
+def test_format_timecode():
+    assert format_timecode(timedelta(hours=27, minutes=5, seconds=9, milliseconds=42)) == "27:05:09.042"
+    assert format_timecode(timedelta(seconds=-3)) == "00:00:00.000"
 
 
 async def test_disconnect_clears_state_and_reconnects(env: Env):

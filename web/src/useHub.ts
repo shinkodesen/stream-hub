@@ -60,6 +60,22 @@ function insertSorted(feed: HubEvent[], e: HubEvent, max: number): HubEvent[] {
   return next.length > max ? next.slice(next.length - max) : next
 }
 
+/**
+ * A moderator removed chat: mark those messages (struck through) instead of adding a row.
+ * chat_delete names one message; chat_clear names a user (timeout or ban) or, without one, all chat.
+ * Removals aren't stored, so after a reload the messages show normally again.
+ */
+function applyRemoval(feed: HubEvent[], e: HubEvent): HubEvent[] {
+  const userId: string | undefined = e.payload.user_id
+  const hit = (f: HubEvent) =>
+    f.kind === 'chat' &&
+    !f.payload.removed &&
+    (e.kind === 'chat_delete'
+      ? f.id === e.payload.message_id
+      : f.platform === e.platform && (!userId || f.user?.id === userId))
+  return feed.some(hit) ? feed.map((f) => (hit(f) ? { ...f, payload: { ...f.payload, removed: true } } : f)) : feed
+}
+
 function reduce(state: HubState, msg: Message): HubState {
   switch (msg.type) {
     case 'hello':
@@ -85,6 +101,9 @@ function reduce(state: HubState, msg: Message): HubState {
     case 'youtube.quota':
       return state.youtube ? { ...state, youtube: { ...state.youtube, quota: msg.data } } : state
     case 'event':
+      if (msg.data.kind === 'chat_delete' || msg.data.kind === 'chat_clear') {
+        return { ...state, feed: applyRemoval(state.feed, msg.data) }
+      }
       return { ...state, feed: insertSorted(state.feed, msg.data, state.chatPrefs.feed_history) }
     case 'status':
       return { ...state, status: { ...state.status, [msg.data.name]: msg.data } }

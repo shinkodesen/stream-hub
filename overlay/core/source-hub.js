@@ -6,6 +6,7 @@
  *             so nothing replays as an alert after a refresh or reconnect.
  *   'event'   a HubEvent (also 'event:<kind>'), each id at most once
  *   'live'    per-platform live state with start times
+ *   'badges'  badge images: { twitch: { "subscriber/12": {url, url2x, title} } }
  */
 (function () {
   'use strict';
@@ -31,6 +32,7 @@
       this.status = { state: 'connecting', detail: '' };
       this.hello = null;
       this.live = null;
+      this.badges = { twitch: {} };
       this._seen = new Set();
       this._retry = 1000;
       this._socket = null;
@@ -99,8 +101,10 @@
       if (type === 'hello') {
         this.hello = data;
         this.live = data.live;
+        if (data.badges) this.badges = data.badges;
         this.emit('hello', data);
         this.emit('live', data.live);
+        this.emit('badges', this.badges);
       } else if (type === 'event') {
         if (!data || this._seen.has(data.id)) return;
         this._seen.add(data.id);
@@ -110,6 +114,9 @@
       } else if (type === 'live') {
         this.live = data;
         this.emit('live', data);
+      } else if (type === 'badges') {
+        this.badges = Object.assign({}, this.badges, data);
+        this.emit('badges', this.badges);
       } else {
         this.emit(type, data);
       }

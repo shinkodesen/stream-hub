@@ -88,8 +88,27 @@ def test_hello_has_live_state_and_nothing_private(client: TestClient):
         hello = ws.receive_json()
     assert hello["type"] == "hello"
     data = hello["data"]
-    assert set(data) == {"version", "protocol", "live"}
+    assert set(data) == {"version", "protocol", "live", "badges"}
     assert data["live"]["platforms"]["twitch"] == {"live": False, "since": None}
+    assert data["badges"] == {"twitch": {}}  # Twitch isn't connected in this test
+
+
+def test_chat_removals_reach_the_overlay(client: TestClient):
+    with client.websocket_connect("/ws/overlay", headers=WS_HEADERS) as ws:
+        ws.receive_json()  # hello
+        chat = client.post("/api/dev/fake-event", json={"kind": "chat"}).json()
+        assert ws.receive_json()["data"]["id"] == chat["id"]
+        client.post("/api/dev/fake-event", json={"kind": "chat_delete"})
+        delete = ws.receive_json()["data"]
+        assert delete["kind"] == "chat_delete" and delete["payload"]["message_id"] == chat["id"]
+        client.post("/api/dev/fake-event", json={"kind": "chat_clear"})
+        assert ws.receive_json()["data"]["kind"] == "chat_clear"
+
+
+def test_badge_notice_becomes_a_badges_message():
+    images = {"subscriber/12": {"url": "u", "url2x": "u2", "title": "Sub"}}
+    msg = overlay.to_overlay({"type": "twitch.badges", "data": {"images": images}}, hub=None)  # type: ignore[arg-type]
+    assert msg == {"type": "badges", "data": {"twitch": images}}
 
 
 def test_public_events_pass_and_private_ones_never_do(client: TestClient):

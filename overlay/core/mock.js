@@ -22,30 +22,43 @@
 
   function user(platform) {
     const name = pick(NAMES);
+    const twitch = platform === 'twitch';
+    const badges = Math.random() < 0.4 ? [pick(twitch ? ['subscriber', 'moderator', 'vip'] : ['member', 'moderator'])] : [];
     return {
       id: `mock-${name}`,
       login: name.toLowerCase(),
       display_name: name,
       platform,
-      badges: Math.random() < 0.3 ? ['subscriber'] : [],
-      color: pick(COLORS),
+      badges,
+      badge_ids: twitch ? badges.map((b) => `${b}/${b === 'subscriber' ? '12' : '1'}`) : [],
+      color: twitch ? pick(COLORS) : null,
       is_bot: false,
     };
   }
 
-  function event(kind, payload, platform) {
+  // Recent mock chat, so mock removals have something to remove.
+  const recentChat = [];
+
+  function event(kind, payload, platform, who) {
     platform = platform || 'twitch';
     counter += 1;
-    return {
+    const ev = {
       id: `mock-${Date.now()}-${counter}`,
       session_id: null,
       ts: new Date().toISOString(),
       platform,
       kind,
-      user: user(platform),
+      user: who === undefined ? user(platform) : who,
       payload: Object.assign({ fake: true }, payload),
     };
+    if (kind === 'chat') {
+      recentChat.push(ev);
+      if (recentChat.length > 50) recentChat.shift();
+    }
+    return ev;
   }
+
+  const lastChat = () => recentChat[recentChat.length - 1] || null;
 
   const KINDS = {
     chat: ['Chat message', () => event('chat', { text: pick(LINES) })],
@@ -57,6 +70,20 @@
       ],
     })],
     youtube_chat: ['YouTube chat', () => event('chat', { text: pick(LINES) }, 'youtube')],
+    long_chat: ['Long chat message', () => event('chat', {
+      text: 'HOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOONK that horn was so loud my cat left the room and has not come back yet',
+    })],
+    highlighted_chat: ['Highlighted message', () => event('chat', { text: 'channel points well spent', highlighted: true })],
+    chat_delete: ['Delete last chat message', () => {
+      const last = lastChat();
+      return event('chat_delete', { message_id: last ? last.id : 'none' }, last ? last.platform : 'twitch',
+        last ? last.user : null);
+    }],
+    chat_timeout: ['Time out last chatter', () => {
+      const last = lastChat();
+      return last ? event('chat_clear', { user_id: last.user.id }, last.platform, last.user) : null;
+    }],
+    chat_clear: ['Clear Twitch chat', () => event('chat_clear', {}, 'twitch', null)],
     follow: ['Follow', () => event('follow', {})],
     subscribe: ['Subscribe', () => event('subscribe', { tier: '1000', gifted: false })],
     resub: ['Resub', () => event('resub', { tier: '1000', months: rand(2, 40), message: 'still here!' })],
@@ -86,6 +113,7 @@
       this.status = { state: 'connecting', detail: '' };
       this.hello = null;
       this.live = null;
+      this.badges = { twitch: {} }; // no images in mock mode: badges show as small labels
       this._started = false;
     }
 
@@ -107,8 +135,13 @@
       this.emit('hello', this.hello);
       this.emit('live', this.live);
 
+      // Random events: mostly chat, never removals (those come from the test panel).
+      const auto = Object.keys(KINDS).filter((k) => !k.startsWith('chat_'));
+      const chatty = ['chat', 'chat', 'chat', 'emote_chat', 'youtube_chat', 'youtube_chat'];
       const every = SBO.config.num('mockEvery', 4);
-      if (every > 0) setInterval(() => this.play(make(pick(Object.keys(KINDS)))), every * 1000);
+      if (every > 0) {
+        setInterval(() => this.play(make(Math.random() < 0.7 ? pick(chatty) : pick(auto))), every * 1000);
+      }
 
       if ('BroadcastChannel' in window) {
         const channel = new BroadcastChannel(CHANNEL);

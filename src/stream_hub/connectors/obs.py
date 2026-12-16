@@ -15,6 +15,12 @@ broadcasts it on the bus:
 
 - ``obs``:        the whole state, on every change that matters to the dashboard
 - ``obs.stats``:  stats and warnings, every ``stats_interval_seconds``
+
+The stream time is counted from when the stream started rather than taken
+from OBS's ``outputTimecode``, which is derived from frame counts and can run
+several times too fast (e.g. with multitrack "Enhanced Broadcasting"). If OBS
+was already streaming when Stream Hub connected, the start is when the
+platforms went live, else OBS's reported duration.
 - ``obs.meter``:  the mic level, at most 10 times a second
 
 OBS changes don't become feed events: scene switches and mute toggles would
@@ -36,7 +42,9 @@ import math
 import os
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -141,10 +149,19 @@ class ObsConnector(Connector):
     name = "obs"
     # Not using ``watches``: threshold and mic changes apply live without reconnecting.
 
-    def __init__(self, bus: EventBus, status: StatusRegistry, settings: SettingsService, secrets: SecretStore) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        status: StatusRegistry,
+        settings: SettingsService,
+        secrets: SecretStore,
+        live_since: Callable[[], datetime | None] = lambda: None,
+    ) -> None:
         super().__init__(bus, status)
         self.settings = settings
         self.secrets = secrets
+        self.live_since = live_since  # when the platforms went live, for a stream already running
+        self.stream_since: datetime | None = None
         self._ws: ClientConnection | None = None
         self._ready = False  # identified and initial state loaded
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
@@ -164,7 +181,7 @@ class ObsConnector(Connector):
         self.preview_scene: str | None = None
         self.scenes: list[str] = []  # top of OBS's scene list first
         self.scene_items: dict[str, list[dict[str, Any]]] = {}
-        self.inputs: dict[str, dict[str, Any]] = {}  # audio inputs only: {kind, muted}
+        self.inputs: dict[str, dict[str, Any]] = {}  # audio inputs only: {kind, muted, volume_db, volume_mul}
         self.default_mic: str | None = None  # OBS's first Mic/Aux device
         self.stream: dict[str, Any] = {"active": False, "state": "off", "reconnecting": False}
         self.record: dict[str, Any] = {"active": False, "state": "off", "paused": False}
@@ -417,10 +434,11 @@ class ObsConnector(Connector):
         listed = [(n, k) for n, k in listed if n]
         mutes = await asyncio.gather(*(self._try("GetInputMute", {"inputName": n}) for n, _ in listed))
         # Inputs without audio refuse GetInputMute, which leaves just the audio ones.
+        audio = [(name, kind, m) for (name, kind), m in zip(listed, mutes, strict=True) if m is not None]
+        volumes = await asyncio.gather(*(self._try("GetInputVolume", {"inputName": n}) for n, _, _ in audio))
         self.inputs = {
-            name: {"kind": kind, "muted": bool(m.get("inputMuted"))}
-            for (name, kind), m in zip(listed, mutes, strict=True)
-            if m is not None
+            name: {"kind": kind, "muted": bool(m.get("inputMuted")), **_volume(v)}
+            for (name, kind, m), v in zip(audio, volumes, strict=True)
         }
         special = await self._try("GetSpecialInputs") or {}
         self.default_mic = next(
@@ -431,6 +449,13 @@ class ObsConnector(Connector):
         stream = await self._try("GetStreamStatus") or {}
         active = bool(stream.get("outputActive"))
         reconnecting = bool(stream.get("outputReconnecting"))
+        if not active:
+            self.stream_since = None
+        elif self.stream_since is None:
+            duration = stream.get("outputDuration")
+            self.stream_since = self.live_since() or (
+                utcnow() - timedelta(milliseconds=float(duration)) if duration is not None else utcnow()
+            )
         self.stream = {
             "active": active,
             "state": "reconnecting" if reconnecting else ("on" if active else "off"),
@@ -503,6 +528,10 @@ class ObsConnector(Connector):
     async def _ev_StreamStateChanged(self, data: dict[str, Any]) -> None:
         active = bool(data.get("outputActive"))
         state = output_state(data.get("outputState"), active)
+        if not active:
+            self.stream_since = None
+        elif self.stream_since is None:
+            self.stream_since = utcnow()
         self.stream = {"active": active, "state": state, "reconnecting": state == "reconnecting"}
 
     async def _ev_RecordStateChanged(self, data: dict[str, Any]) -> None:
@@ -526,6 +555,14 @@ class ObsConnector(Connector):
         self.inputs[name]["muted"] = bool(data.get("inputMuted"))
         return True
 
+    async def _ev_InputVolumeChanged(self, data: dict[str, Any]) -> bool:
+        name = data.get("inputName")
+        if name not in self.inputs:
+            self._want("inputs")
+            return False
+        self.inputs[name].update(_volume(data))
+        return True
+
     async def _ev_SceneItemEnableStateChanged(self, data: dict[str, Any]) -> bool:
         items = self.scene_items.get(str(data.get("sceneName")))
         item = next((i for i in items or () if i["id"] == data.get("sceneItemId")), None)
@@ -539,16 +576,22 @@ class ObsConnector(Connector):
         if now - self._last_meter < METER_INTERVAL_SECONDS:
             return
         mic = self.mic_name
-        if mic is None:
-            return
-        entry = next((i for i in data.get("inputs") or () if i.get("inputName") == mic), None)
-        if entry is None:
+        entries = [i for i in data.get("inputs") or () if i.get("inputName")]
+        if not entries:
             return
         self._last_meter = now
-        db = peak_db(entry.get("inputLevelsMul") or [])
+        # Every audio input's level (0..1), for the mixer; the mic's also as the top-level fields.
+        levels = {str(i["inputName"]): meter_level(peak_db(i.get("inputLevelsMul") or [])) for i in entries}
+        entry = next((i for i in entries if i.get("inputName") == mic), None) if mic else None
+        db = peak_db(entry.get("inputLevelsMul") or []) if entry else None
         await self.bus.notify(
             "obs.meter",
-            {"input": mic, "level": meter_level(db), "db": round(db, 1) if db is not None else None},
+            {
+                "input": mic if entry else None,
+                "level": meter_level(db) if entry else 0.0,
+                "db": round(db, 1) if db is not None else None,
+                "levels": levels,
+            },
         )
 
     # ----- stats ------------------------------------------------------------
@@ -601,11 +644,18 @@ class ObsConnector(Connector):
             "encoding_lag_pct": window_percent(self._samples, "encode_skipped", "encode_total"),
             "dropped_pct": window_percent(self._samples, "net_skipped", "net_total"),
             "dropped_frames": sample.net_skipped,
-            "stream_timecode": stream.get("outputTimecode") if stream else None,
+            "stream_timecode": self._stream_timecode(stream),
             "record_timecode": record.get("outputTimecode") if record else None,
         }
         self._update_warnings()
         await self._publish_stats()
+
+    def _stream_timecode(self, stream: dict[str, Any] | None) -> str | None:
+        if not stream:
+            return None
+        if self.stream_since is None:
+            return stream.get("outputTimecode")
+        return format_timecode(utcnow() - self.stream_since)
 
     def _trim_samples(self) -> None:
         if not self._samples:
@@ -673,6 +723,18 @@ class ObsConnector(Connector):
         await self.bus.notify("obs.stats", self.stats_state())
 
 
+def _volume(data: dict[str, Any] | None) -> dict[str, Any]:
+    """An input's volume from GetInputVolume or InputVolumeChanged (empty if OBS didn't say)."""
+    if not data or data.get("inputVolumeMul") is None:
+        return {}
+    db = data.get("inputVolumeDb")
+    return {
+        "volume_mul": float(data["inputVolumeMul"]),
+        # OBS reports -inf dB for silence, which JSON can't carry.
+        "volume_db": round(float(db), 1) if isinstance(db, (int, float)) and db > -200 else None,
+    }
+
+
 def compute_warnings(
     stats: dict[str, Any] | None, stream: dict[str, Any], record: dict[str, Any], settings: SettingsService
 ) -> list[dict[str, str]]:
@@ -708,3 +770,12 @@ def compute_warnings(
     if record.get("active") and disk is not None and disk < LOW_DISK_MB:
         out.append({"key": "disk", "text": f"Low disk space for the recording: {disk / 1024:.1f} GB left."})
     return out
+
+
+def format_timecode(elapsed: timedelta) -> str:
+    """``HH:MM:SS.mmm``, the shape of obs-websocket's ``outputTimecode``."""
+    ms = max(0, int(elapsed.total_seconds() * 1000))
+    secs, ms = divmod(ms, 1000)
+    mins, secs = divmod(secs, 60)
+    hours, mins = divmod(mins, 60)
+    return f"{hours:02d}:{mins:02d}:{secs:02d}.{ms:03d}"

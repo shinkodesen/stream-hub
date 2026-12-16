@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -21,6 +21,7 @@ from .bus import EventBus
 from .connectors.obs import ObsConnector
 from .connectors.streamerbot import StreamerbotConnector
 from .connectors.touchportal import TouchPortalConnector
+from .deck import Deck
 from .commands import HubCommands
 from .config import Bootstrap
 from .db import Database
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+TP_VIEWS = frozenset({"chat", "mic", "scenes", "mixer", "obs", "mark", "actions"})  # /tp/<view> pages for Touch Portal web views
 
 
 class Hub:
@@ -86,11 +88,15 @@ class Hub:
         self.transcription = TranscriptionConnector(
             self.bus, self.status, self.settings, is_live=lambda: bool(self.sessions.live),
         )
-        self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
+        self.obs = ObsConnector(
+            self.bus, self.status, self.settings, self.secrets,
+            live_since=lambda: min(self.sessions.live.values(), default=None),
+        )
         self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
         self.commands = HubCommands(self)  # chat, Streamer.bot actions and markers, also shared
         self.touchportal = TouchPortalConnector(self)
         self.automations = AutomationEngine(self)
+        self.deck = Deck(self)
         self.lan_active = False  # whether this run accepts LAN clients
         self.lan_token: str | None = None
         self.restart_requested = False
@@ -261,6 +267,7 @@ def create_app(
     from .api.auth import router as auth_router
     from .api.automations import router as automations_router
     from .api.chat import router as chat_router
+    from .api.deck import router as deck_router
     from .api.obs import router as obs_router
     from .api.routes import router as api_router
     from .api.timeline import router as timeline_router
@@ -276,6 +283,7 @@ def create_app(
     app.include_router(obs_router)
     app.include_router(touchportal_router)
     app.include_router(automations_router)
+    app.include_router(deck_router)
     app.include_router(ws_router)
 
     # OBS overlay pages, served as-is (no build step). Mounted before the
@@ -293,6 +301,15 @@ def create_app(
         log.info("No overlay folder at %s; /overlay/ is off", overlay_dir)
 
     if (STATIC_DIR / "index.html").exists():
+
+        # Touch Portal web view pages (/tp/chat, /tp/mic): the dashboard app,
+        # which shows just that view for these paths. Registered before the "/" mount.
+        @app.get("/tp/{view}", include_in_schema=False)
+        async def touchportal_view(view: str) -> FileResponse:
+            if view not in TP_VIEWS:
+                raise HTTPException(404, "Unknown Touch Portal view")
+            return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     else:
 

@@ -16,6 +16,12 @@ USER_ID = "1001"
 LOGIN = "streamer"
 
 
+def _badge(version: str, source: str = "global") -> dict[str, Any]:
+    base = f"https://static-cdn.jtvnw.net/badges/v1/{source}-{version}"
+    return {"id": version, "image_url_1x": f"{base}/1", "image_url_2x": f"{base}/2", "image_url_4x": f"{base}/3",
+            "title": f"{source} {version}", "description": "", "click_action": None, "click_url": None}
+
+
 class FakeTwitch:
     def __init__(self) -> None:
         self.valid_tokens: set[str] = set()
@@ -27,6 +33,13 @@ class FakeTwitch:
         self.live: dict[str, Any] | None = None  # GET /streams result
         self.subscriptions: list[dict[str, Any]] = []
         self.reject_subscriptions: set[str] = set()
+        # GET /chat/badges/global and /chat/badges?broadcaster_id= (Helix shape)
+        self.global_badges: list[dict[str, Any]] = [
+            {"set_id": "subscriber", "versions": [_badge("0"), _badge("12")]},
+            {"set_id": "moderator", "versions": [_badge("1")]},
+        ]
+        self.channel_badges: list[dict[str, Any]] = [{"set_id": "subscriber", "versions": [_badge("12", "chan")]}]
+        self.badges_fail = False
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -78,6 +91,14 @@ class FakeTwitch:
                 return httpx.Response(200, json={"data": [{"id": USER_ID, "login": LOGIN, "display_name": "Streamer"}]})
             if path == "/helix/streams":
                 return httpx.Response(200, json={"data": [self.live] if self.live else []})
+            if path in ("/helix/chat/badges/global", "/helix/chat/badges"):
+                if self.badges_fail:
+                    return httpx.Response(503, json={"message": "unavailable"})
+                if path == "/helix/chat/badges":
+                    if request.url.params.get("broadcaster_id") != USER_ID:
+                        return httpx.Response(400, json={"message": "bad broadcaster_id"})
+                    return httpx.Response(200, json={"data": self.channel_badges})
+                return httpx.Response(200, json={"data": self.global_badges})
             if path == "/helix/eventsub/subscriptions" and request.method == "POST":
                 body = json.loads(request.content)
                 if body["type"] in self.reject_subscriptions:

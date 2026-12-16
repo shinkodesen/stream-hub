@@ -18,6 +18,7 @@
       this.status = { state: 'error', detail };
       this.hello = null;
       this.live = null;
+      this.badges = { twitch: {} };
     }
     start() {
       this.emit('status', this.status);

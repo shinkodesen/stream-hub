@@ -179,7 +179,8 @@ async def test_event_mapping(env: Env):
     gift = env.of(EventKind.GIFT_MEMBERS)[0]
     assert gift.payload == {"count": 5, "level": "Gold"} and gift.user is not None and gift.user.display_name == "@fan"
     kinds = [e.kind for e in env.events if e.kind not in (EventKind.STREAM_STATE,)]
-    assert kinds.count(EventKind.MEMBER) == 1 and len(kinds) == 5  # received + deleted are skipped
+    assert kinds.count(EventKind.MEMBER) == 1 and len(kinds) == 6  # one per recipient is skipped
+    assert env.of(EventKind.CHAT_DELETE)[0].payload == {"message_id": "youtube-m1"}
     rows = await env.hub.db.feed(limit=50)
     assert {r["kind"] for r in rows} >= {"superchat", "supersticker", "member", "member_milestone", "gift_members"}
 
@@ -338,3 +339,37 @@ def test_mapper_without_author():
     mapper = ChatMapper()
     e = mapper.map({"id": "x", "snippet": {"type": "textMessageEvent", "displayMessage": "hi"}}, Platform.YOUTUBE)
     assert e is not None and e.user is None and e.payload == {"text": "hi"}
+
+
+MODERATOR = {"channelId": "UCmod", "displayName": "@mod", "isChatModerator": True}
+
+
+def test_deleted_message_names_the_hub_id():
+    e = ChatMapper().map({
+        "id": "del-1", "authorDetails": MODERATOR,
+        "snippet": {"type": "messageDeletedEvent", "publishedAt": "2026-12-06T19:00:00Z",
+                    "messageDeletedDetails": {"deletedMessageId": "LCC.abc"}},
+    }, Platform.YOUTUBE_VERTICAL)
+    assert e is not None and e.kind == EventKind.CHAT_DELETE
+    assert e.id == "youtube-del-1" and e.platform == Platform.YOUTUBE_VERTICAL
+    # The author is the moderator, not the person whose message was removed.
+    assert e.payload == {"message_id": "youtube-LCC.abc"} and e.user is None
+
+
+def test_banned_user_clears_their_messages():
+    e = ChatMapper().map({
+        "id": "ban-1", "authorDetails": MODERATOR,
+        "snippet": {"type": "userBannedEvent", "userBannedDetails": {
+            "bannedUserDetails": {"channelId": "UCtroll", "displayName": "troll"},
+            "banType": "temporary", "banDurationSeconds": 300}},
+    }, Platform.YOUTUBE)
+    assert e is not None and e.kind == EventKind.CHAT_CLEAR and e.user is None
+    assert e.payload == {"user_id": "UCtroll", "ban": "temporary", "seconds": 300}
+
+
+@pytest.mark.parametrize("snippet", [
+    {"type": "messageDeletedEvent", "messageDeletedDetails": {}},
+    {"type": "userBannedEvent", "userBannedDetails": {"bannedUserDetails": {}}},
+])
+def test_removals_without_a_target_are_skipped(snippet: dict[str, Any]):
+    assert ChatMapper().map({"id": "x", "snippet": snippet}, Platform.YOUTUBE) is None

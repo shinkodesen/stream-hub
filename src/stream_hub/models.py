@@ -2,7 +2,11 @@
 
 Payload conventions by kind (all optional unless noted):
 
-- chat:             {text*, fragments}
+- chat:             {text*, fragments, reply_to, bits, highlighted}
+- chat_delete:      {message_id*}         (the hub id of the removed chat message; live only, not stored)
+- chat_clear:       {user_id}             (that user's messages on this platform were removed by a
+                                           timeout or ban; without user_id the whole chat was cleared;
+                                           live only, not stored)
 - follow:           {}
 - subscribe:        {tier, gifted, message}
 - resub:            {tier, months, streak, message}
@@ -75,6 +79,8 @@ class EventKind(StrEnum):
     SYSTEM = "system"
     MARKER = "marker"
     CHAT_NOTICE = "chat_notice"  # Twitch chat notices such as watch streaks and announcements
+    CHAT_DELETE = "chat_delete"  # a moderator removed one chat message
+    CHAT_CLEAR = "chat_clear"  # a user's messages (timeout or ban), or the whole chat, were removed
 
 
 # Stream events that are stored in the `events` table.
@@ -105,6 +111,8 @@ class User(BaseModel):
     display_name: str
     platform: Platform
     badges: list[str] = Field(default_factory=list)
+    # Twitch only: "set_id/version" for each badge (e.g. "subscriber/12"), for badge images.
+    badge_ids: list[str] = Field(default_factory=list)
     color: str | None = None
     is_bot: bool = False
 

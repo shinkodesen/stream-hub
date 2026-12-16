@@ -1,0 +1,106 @@
+/* Chat widget. Sizes follow the widget's font size (?size=), so it scales as a whole. */
+.chat {
+  --chat-row-bg: rgba(10, 10, 14, 0.62);
+  --chat-gap: 0.3em;
+  --chat-emote: 1.6em;
+  --chat-badge: 1.05em;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end; /* newest at the bottom; old messages leave at the top */
+  gap: var(--chat-gap);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-size: var(--sbo-size);
+  line-height: 1.35;
+}
+
+.chat-msg {
+  flex: none;
+  padding: 0.25em 0.5em;
+  border-radius: 0.4em;
+  overflow-wrap: anywhere; /* long words wrap instead of overflowing */
+  animation: chat-in 0.25s ease-out;
+}
+.chat-rows-boxed .chat-msg { background: var(--chat-row-bg); }
+.chat-rows-plain .chat-msg { padding: 0.1em 0; }
+
+.chat-stacked .chat-head { display: flex; }
+.chat-stacked .chat-sep { display: none; }
+.chat-stacked .chat-msg > .chat-text { display: block; }
+
+.chat-head { display: inline; }
+.chat-icon {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.3em;
+  vertical-align: -0.1em;
+}
+.chat-icon svg { display: block; width: 100%; height: 100%; }
+.chat-icon[data-platform='twitch'] { color: var(--sbo-twitch); }
+.chat-icon[data-platform='youtube'],
+.chat-icon[data-platform='youtube-vertical'] { color: var(--sbo-youtube); }
+
+.chat-badge {
+  display: inline-block;
+  height: var(--chat-badge);
+  margin-right: 0.25em;
+  vertical-align: -0.15em;
+}
+.chat-badge-label {
+  min-width: var(--chat-badge);
+  border-radius: 0.2em;
+  font-size: 0.7em;
+  line-height: calc(var(--chat-badge) / 0.7);
+  height: auto;
+  padding: 0 0.25em;
+  text-align: center;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: none;
+  background: #555;
+  vertical-align: 0.1em;
+}
+.badge-broadcaster, .badge-owner { background: #e5534b; }
+.badge-moderator { background: #2ea043; }
+.badge-vip { background: #db61a2; }
+.badge-subscriber, .badge-member { background: #8957e5; }
+.badge-verified { background: #6e7681; }
+
+.chat-name { font-weight: 700; }
+.chat-sep { opacity: 0.8; }
+.chat-emote {
+  height: var(--chat-emote);
+  vertical-align: middle;
+  margin: -0.3em 0.05em;
+}
+.chat-mention { font-weight: 600; color: var(--sbo-accent); }
+.chat-cheer { font-weight: 700; color: #b58cff; }
+.chat-reply { font-size: 0.75em; opacity: 0.75; margin-bottom: 0.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.chat-msg.is-bot { opacity: 0.55; }
+.chat-msg.is-highlighted { box-shadow: inset 0.25em 0 0 var(--sbo-accent); }
+.chat-msg.has-bits { box-shadow: inset 0.25em 0 0 #9146ff; }
+
+.chat-card { border: 2px solid var(--sbo-youtube); }
+/* In a narrow box the amount moves under the name instead of squeezing it. */
+.chat-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 0.5em; align-items: baseline; }
+.chat-amount { font-weight: 700; white-space: nowrap; color: #ffd8a8; }
+.chat-card .chat-text { display: block; margin-top: 0.15em; }
+.chat-sticker { font-style: italic; opacity: 0.85; }
+
+.chat-notice { box-shadow: inset 0.25em 0 0 var(--sbo-twitch); font-size: 0.9em; }
+.chat-notice .chat-text { opacity: 0.9; }
+.chat-notice-message { display: block; margin-top: 0.1em; }
+
+.chat-msg.is-leaving { animation: chat-out 0.4s ease-in forwards; }
+
+@keyframes chat-in {
+  from { opacity: 0; transform: translateY(0.6em); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chat-out {
+  to { opacity: 0; transform: translateX(-0.6em); }
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../api'
 import { AccountsPanel } from '../components/AccountsPanel'
 import { AutomationsPanel } from '../components/AutomationsPanel'
+import { DeckPanel } from '../components/DeckPanel'
 import { FieldInput } from '../components/FieldInput'
 import { ObsPanel } from '../components/ObsPanel'
 import { StreamerbotPanel } from '../components/StreamerbotPanel'
@@ -38,6 +39,8 @@ export function SectionForm({ sectionId, restartRequired }: { sectionId: string;
   }, [load])
 
   if (!detail) return <p className="muted">Loading…</p>
+  // A section edited only by its own panel (Deck buttons) has no form to show.
+  if (detail.fields.length === 0) return null
 
   const dirty = detail.fields.filter((f) => JSON.stringify(draft[f.name]) !== JSON.stringify(detail.values[f.name]))
 
@@ -543,6 +546,7 @@ export function Settings({
                 )}
                 {section.id === 'data' && <DataPanel />}
                 {section.id === 'automations' && <AutomationsPanel key={`auto-${formKey}`} obs={obs} />}
+                {section.id === 'deck' && <DeckPanel key={`deck-${formKey}`} obs={obs} />}
                 {section.id === 'platforms' && <YouTubeQuotaPanel key={`ytq-${formKey}`} />}
                 {section.id === 'transcription' && <TranscriptPanel key={`tr-${formKey}`} />}
               </>

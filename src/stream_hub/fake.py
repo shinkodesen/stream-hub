@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections import deque
 from collections.abc import Callable
 from datetime import timedelta
 from uuid import uuid4
@@ -30,11 +31,51 @@ REWARDS = [("Hydrate", 100), ("Pick the next song", 500), ("Say something nice",
 BOT = User(id="bot", login="streambot", display_name="StreamBot", platform=Platform.TWITCH, is_bot=True)
 
 
+TWITCH_BADGE_VERSIONS = {"subscriber": "12", "vip": "1", "moderator": "1"}
+
+
 def _user(platform: Platform = Platform.TWITCH, name: str | None = None) -> User:
     name = name or random.choice(NAMES)
     color = random.choice(["#9b8cff", "#ff8f6b", "#5fd3a5", "#f2c14e", "#7fb8ff"])
-    badges = random.sample(["subscriber", "vip", "moderator", "member"], k=random.randint(0, 1))
-    return User(id=name, login=name.lower(), display_name=name, platform=platform, badges=badges, color=color)
+    if platform == Platform.TWITCH:
+        badges = random.sample(list(TWITCH_BADGE_VERSIONS), k=random.randint(0, 1))
+        badge_ids = [f"{b}/{TWITCH_BADGE_VERSIONS[b]}" for b in badges]
+    else:
+        badges = random.sample(["member", "moderator"], k=random.randint(0, 1))
+        badge_ids = []
+    return User(id=name, login=name.lower(), display_name=name, platform=platform, badges=badges,
+                badge_ids=badge_ids, color=color)
+
+
+# Recent fake chat, so the fake removals have something to remove.
+_recent_chat: deque[HubEvent] = deque(maxlen=50)
+
+
+def _remember(event: HubEvent) -> HubEvent:
+    _recent_chat.append(event)
+    return event
+
+
+def _last_chat() -> HubEvent | None:
+    return _recent_chat[-1] if _recent_chat else None
+
+
+def delete_last_chat() -> HubEvent:
+    """Removes the newest fake chat message (or names a message that doesn't exist)."""
+    last = _last_chat()
+    platform = last.platform if last else Platform.TWITCH
+    return HubEvent(platform=platform, kind=EventKind.CHAT_DELETE, user=last.user if last else None,
+                    payload={"message_id": last.id if last else "none"})
+
+
+def timeout_last_chatter() -> HubEvent:
+    last = _last_chat()
+    user = last.user if last and last.user else _user()
+    return HubEvent(platform=user.platform, kind=EventKind.CHAT_CLEAR, user=user, payload={"user_id": user.id})
+
+
+def clear_chat() -> HubEvent:
+    return HubEvent(platform=Platform.TWITCH, kind=EventKind.CHAT_CLEAR, payload={})
 
 
 def _platform() -> Platform:
@@ -43,7 +84,9 @@ def _platform() -> Platform:
 
 def chat(platform: Platform | None = None) -> HubEvent:
     p = platform or _platform()
-    return HubEvent(platform=p, kind=EventKind.CHAT, user=_user(p), payload={"text": random.choice(CHAT_LINES)})
+    return _remember(
+        HubEvent(platform=p, kind=EventKind.CHAT, user=_user(p), payload={"text": random.choice(CHAT_LINES)})
+    )
 
 
 EMOTE_URL = "https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0"
@@ -59,21 +102,21 @@ def emote_chat() -> HubEvent:
         {"type": "text", "text": " "},
         {"type": "emote", "text": "Kappa", "id": "25", "url": EMOTE_URL.format(id="25")},
     ]
-    return HubEvent(
+    return _remember(HubEvent(
         platform=Platform.TWITCH, kind=EventKind.CHAT, user=_user(Platform.TWITCH),
         payload={
             "text": "".join(f["text"] for f in fragments),
             "fragments": fragments,
             "reply_to": {"user": "friendlystreamer", "text": "did you see that??"},
         },
-    )
+    ))
 
 
 def bot_chat() -> HubEvent:
-    return HubEvent(
+    return _remember(HubEvent(
         platform=Platform.TWITCH, kind=EventKind.CHAT, user=BOT,
         payload={"text": "Welcome! Type !discord to join the community."},
-    )
+    ))
 
 
 def transcript(hidden: bool = False) -> HubEvent:
@@ -132,6 +175,9 @@ FAKE_KINDS: dict[str, tuple[str, Callable[[], HubEvent]]] = {
     "chat": ("Chat message", chat),
     "emote_chat": ("Chat with emotes", emote_chat),
     "bot_chat": ("Bot message", bot_chat),
+    "chat_delete": ("Delete last chat message", delete_last_chat),
+    "chat_timeout": ("Time out last chatter", timeout_last_chatter),
+    "chat_clear": ("Clear Twitch chat", clear_chat),
     "transcript": ("Voice segment", transcript),
     "transcript_hidden": ("Voice (low confidence)", lambda: transcript(hidden=True)),
     "follow": ("Follow", _simple(EventKind.FOLLOW, dict)),

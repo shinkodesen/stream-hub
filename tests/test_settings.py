@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from stream_hub.access import host_header_allowed, is_loopback, origin_allowed
@@ -134,3 +135,26 @@ def test_lan_client_needs_token(bootstrap: Bootstrap, secrets: MemorySecretStore
         assert c.get("/api/health?token=tok").status_code == 200
         assert c.get("/api/health").status_code == 200  # cookie set
         assert c.post("/api/restart").status_code == 403  # local-only
+
+
+def test_touchportal_view_pages(bootstrap: Bootstrap, secrets: MemorySecretStore):
+    """/tp/chat and /tp/mic serve the dashboard app (which shows only that view); LAN rules still apply."""
+    from stream_hub.app import STATIC_DIR
+
+    if not (STATIC_DIR / "index.html").exists():
+        pytest.skip("frontend not built")
+    secrets.set("lan_token", "tok")
+    app = create_app(bootstrap, secrets=secrets)
+    with TestClient(app, base_url=BASE_URL, client=LOCAL) as c:
+        for view in ("chat", "mic"):
+            r = c.get(f"/tp/{view}")
+            assert r.status_code == 200
+            assert '<div id="root">' in r.text
+        assert c.get("/tp/nope").status_code == 404
+        c.put("/api/settings/server", json={"lan_dashboard": True})
+
+    app2 = create_app(bootstrap, secrets=secrets)
+    remote = ("192.168.1.20", 40000)
+    with TestClient(app2, base_url="http://192.168.1.5:3000", client=remote) as c:
+        assert c.get("/tp/mic").status_code == 401
+        assert c.get("/tp/mic?token=tok").status_code == 200

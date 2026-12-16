@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { MicButton } from './components/MicButton'
 import { MicIndicator } from './components/MicIndicator'
+import { TpActions, TpMark, TpMixer, TpObs, TpScenes } from './components/TpViews'
 import { NotificationBell } from './components/NotificationBell'
-import { Dashboard } from './pages/Dashboard'
+import { ChatPanel, Dashboard } from './pages/Dashboard'
 import { Settings } from './pages/Settings'
 import { Timeline } from './pages/Timeline'
 import { Wizard } from './pages/Wizard'
@@ -19,6 +21,13 @@ const NAV: { route: Route; label: string }[] = [
 function parseHash(): Route {
   const r = location.hash.replace(/^#\/?/, '') as Route
   return ROUTES.includes(r) ? r : 'dashboard'
+}
+
+/** Touch Portal web view pages, served by the hub at /tp/chat and /tp/mic. */
+type TpView = 'chat' | 'mic' | 'scenes' | 'mixer' | 'obs' | 'mark' | 'actions'
+function tpView(): TpView | null {
+  const m = location.pathname.match(/^\/tp\/(chat|mic|scenes|mixer|obs|mark|actions)\/?$/)
+  return m ? (m[1] as TpView) : null
 }
 
 function useRoute(): [Route, (r: Route) => void] {
@@ -78,11 +87,22 @@ export default function App() {
   const hub = useHub()
   const [route, go] = useRoute()
   const [tablet, toggleTablet] = useTabletLayout()
+  const view = tpView()
 
   // Send first-time users to the wizard once, on load.
   useEffect(() => {
-    if (hub.ready && !hub.wizardCompleted && route !== 'wizard') go('wizard')
+    if (hub.ready && !hub.wizardCompleted && route !== 'wizard' && !view) go('wizard')
   }, [hub.ready, hub.wizardCompleted])
+
+  // Touch Portal web views: the view alone, with no top bar, nav or footer.
+  // Options are query parameters, e.g. /tp/chat?hide=events&font=19.
+  if (view === 'chat') return <ChatPanel hub={hub} params={new URLSearchParams(location.search)} />
+  if (view === 'mic') return <MicButton obs={hub.obs} connected={hub.connected} />
+  if (view === 'scenes') return <TpScenes obs={hub.obs} connected={hub.connected} params={new URLSearchParams(location.search)} />
+  if (view === 'mixer') return <TpMixer obs={hub.obs} connected={hub.connected} params={new URLSearchParams(location.search)} />
+  if (view === 'obs') return <TpObs obs={hub.obs} connected={hub.connected} />
+  if (view === 'mark') return <TpMark connected={hub.connected} />
+  if (view === 'actions') return <TpActions connected={hub.connected} params={new URLSearchParams(location.search)} />
 
   return (
     <div className={`app${tablet ? ' tablet' : ''}`}>

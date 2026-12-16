@@ -145,8 +145,28 @@ class ChatMapper:
             return event(EventKind.GIFT_MEMBERS, {
                 "count": d.get("giftMembershipsCount") or 1, "level": d.get("giftMembershipsLevelName") or "",
             })
-        # giftMembershipReceivedEvent (one per recipient), deletions, bans, polls and
-        # members-only mode changes aren't shown in the feed.
+        # Removals: the author of these is the moderator, so the event carries no user.
+        if kind_name == "messageDeletedEvent":
+            deleted = (snippet.get("messageDeletedDetails") or {}).get("deletedMessageId")
+            if not deleted:
+                return None
+            return HubEvent(
+                id=f"youtube-{item.get('id')}", ts=_ts(snippet.get("publishedAt")), platform=platform,
+                kind=EventKind.CHAT_DELETE, payload={"message_id": f"youtube-{deleted}"},
+            )
+        if kind_name == "userBannedEvent":
+            details = snippet.get("userBannedDetails") or {}
+            banned = (details.get("bannedUserDetails") or {}).get("channelId")
+            if not banned:
+                return None
+            return HubEvent(
+                id=f"youtube-{item.get('id')}", ts=_ts(snippet.get("publishedAt")), platform=platform,
+                kind=EventKind.CHAT_CLEAR,
+                payload={"user_id": str(banned), "ban": details.get("banType") or "",
+                         "seconds": details.get("banDurationSeconds")},
+            )
+        # giftMembershipReceivedEvent (one per recipient), polls and members-only
+        # mode changes aren't shown in the feed.
         return None
 
 

@@ -129,6 +129,20 @@ class ObsCommands:
             new = muted
         return {"input": name, "muted": new}
 
+    async def set_volume(self, input_name: str | None, *, mul: float | None = None, db: float | None = None) -> dict[str, Any]:
+        """Set an audio input's volume, as a multiplier (0..20, 1 = 0 dB) or in dB (-100..26). No input means the mic."""
+        self._need_connection()
+        name = self._audio_input(input_name)
+        if (mul is None) == (db is None):
+            raise ObsCommandError(422, "Give the volume as either mul or db")
+        if mul is not None:
+            mul = min(max(float(mul), 0.0), 20.0)
+            await self._send("SetInputVolume", {"inputName": name, "inputVolumeMul": mul})
+            return {"input": name, "volume_mul": mul}
+        db = min(max(float(db), -100.0), 26.0)  # type: ignore[arg-type]
+        await self._send("SetInputVolume", {"inputName": name, "inputVolumeDb": db})
+        return {"input": name, "volume_db": db}
+
     # ----- outputs ----------------------------------------------------------
 
     async def _output(self, state: dict[str, Any], prefix: str, action: OutputAction) -> dict[str, Any]:

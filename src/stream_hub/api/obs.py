@@ -53,6 +53,12 @@ class MuteBody(BaseModel):
     muted: bool | None = Field(None, description="Leave out to toggle")
 
 
+class VolumeBody(BaseModel):
+    input: str | None = Field(None, max_length=256, description="Defaults to the mic source from Settings, OBS")
+    mul: float | None = Field(None, ge=0, le=20, description="Volume multiplier, 1 = 0 dB")
+    db: float | None = Field(None, ge=-100, le=26, description="Volume in dB")
+
+
 class OutputBody(BaseModel):
     action: OutputAction = "toggle"
 
@@ -82,6 +88,11 @@ async def obs_source(body: SourceBody, hub: Hub = Depends(get_hub)) -> dict[str,
 async def obs_mute(body: MuteBody | None = None, hub: Hub = Depends(get_hub)) -> dict[str, Any]:
     body = body or MuteBody()
     return await _run(hub.obs_commands.set_mute(body.input, body.muted))
+
+
+@router.post("/volume")
+async def obs_volume(body: VolumeBody, hub: Hub = Depends(get_hub)) -> dict[str, Any]:
+    return await _run(hub.obs_commands.set_volume(body.input, mul=body.mul, db=body.db))
 
 
 @router.post("/stream")

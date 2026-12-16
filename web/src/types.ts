@@ -256,6 +256,30 @@ export interface SessionRow {
   transcript_count: number
 }
 
+export interface DeckButton {
+  id: string
+  label: string
+  color: string
+  group: string
+  action: 'sound' | 'chat' | 'sb_action' | 'obs_scene' | 'obs_source' | 'obs_mute' | 'marker'
+  target: string
+  scene: string
+  mode: 'toggle' | 'on' | 'off'
+  message: string
+  chat_target: 'live' | 'twitch' | 'youtube'
+  volume: number
+  cooldown_seconds: number
+}
+
+export interface DeckInfo {
+  buttons: DeckButton[]
+  sounds: string[]
+  sounds_folder: string
+  actions: { id: string; label: string }[]
+  min_chat_cooldown: number
+  max_buttons: number
+}
+
 export interface ObsSceneItem {
   id: number
   name: string
@@ -295,7 +319,7 @@ export interface ObsState {
   current_scene: string | null
   preview_scene: string | null
   scenes: { name: string; items: ObsSceneItem[] }[]
-  inputs: { name: string; kind: string | null; muted: boolean }[]
+  inputs: { name: string; kind: string | null; muted: boolean; volume_mul?: number; volume_db?: number | null }[]
   mic: { name: string; found: boolean; muted: boolean | null } | null
   stream: ObsOutput
   record: ObsOutput
@@ -307,10 +331,13 @@ export interface ObsState {
 }
 
 export interface ObsMeter {
-  input: string
+  /** the mic's name, or null when the mic isn't in this update */
+  input: string | null
   /** 0..1 bar position (-60 dBFS to 0) */
   level: number
   db: number | null
+  /** every audio input's level (0..1), for the mixer */
+  levels?: Record<string, number>
 }
 
 export const EMPTY_OBS: ObsState = {

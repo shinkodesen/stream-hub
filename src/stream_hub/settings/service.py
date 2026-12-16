@@ -15,6 +15,7 @@ from .models import (
     SECTIONS_BY_ID,
     AccountsSettings,
     AutomationsSettings,
+    DeckSettings,
     ChatSettings,
     ObsSettings,
     PlatformsSettings,
@@ -127,6 +128,10 @@ class SettingsService:
     @property
     def automations(self) -> AutomationsSettings:
         return self._typed("automations", AutomationsSettings)
+
+    @property
+    def deck(self) -> DeckSettings:
+        return self._typed("deck", DeckSettings)
 
     @property
     def wizard(self) -> WizardState:

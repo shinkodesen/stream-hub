@@ -17,6 +17,7 @@ import annotated_types
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..automations.rules import MAX_RULES, AutomationRule
+from ..deck import MAX_BUTTONS, DeckButton
 from ..logging_setup import LOG_LEVELS
 
 
@@ -662,6 +663,20 @@ class AutomationsSettings(SectionModel):
         return rules
 
 
+class DeckSettings(SectionModel):
+    # Edited with the button list on the settings page, not the generic form.
+    buttons: list[DeckButton] = Field(
+        default_factory=list, max_length=MAX_BUTTONS, title="Buttons", json_schema_extra=_meta(hidden=True)
+    )
+
+    @field_validator("buttons")
+    @classmethod
+    def _unique_ids(cls, buttons: list[DeckButton]) -> list[DeckButton]:
+        if len({b.id for b in buttons}) != len(buttons):
+            raise ValueError("Two buttons have the same id")
+        return buttons
+
+
 class WizardState(SectionModel):
     completed: bool = False
     skipped_steps: list[str] = Field(default_factory=list)
@@ -711,6 +726,13 @@ SECTIONS: list[SectionSpec] = [
         description=(
             "When something happens on stream, do something: switch a scene, run a Streamer.bot action, "
             "fire a Touch Portal event and more."
+        ),
+    ),
+    SectionSpec(
+        "deck", "Deck buttons", 7, DeckSettings,
+        description=(
+            "Buttons for your tablet: play a sound on stream, send a chat message, run a Streamer.bot action, "
+            "switch a scene or show and hide a source. Show them in a Touch Portal web view at /tp/actions."
         ),
     ),
     SectionSpec(

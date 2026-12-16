@@ -34,6 +34,8 @@ from ..models import EventKind, HubEvent, Platform, User, utcnow
 from ..settings import SettingsService
 from ..status import StatusRegistry
 from .auth import TwitchAuth
+from .badges import REFRESH_SECONDS as BADGE_REFRESH_SECONDS
+from .badges import TwitchBadges
 from .bttv import REFRESH_SECONDS, BttvEmotes
 
 EVENTSUB_URL = "wss://eventsub.wss.twitch.tv/ws"
@@ -47,6 +49,9 @@ def subscriptions_for(user_id: str) -> list[tuple[str, str, dict[str, str], str]
     return [
         ("channel.chat.message", "1", {**me, "user_id": user_id}, "chat"),
         ("channel.chat.notification", "1", {**me, "user_id": user_id}, "chat notices"),
+        ("channel.chat.message_delete", "1", {**me, "user_id": user_id}, "deleted messages"),
+        ("channel.chat.clear_user_messages", "1", {**me, "user_id": user_id}, "timeouts and bans"),
+        ("channel.chat.clear", "1", {**me, "user_id": user_id}, "chat clears"),
         ("channel.follow", "2", {**me, "moderator_user_id": user_id}, "follows"),
         ("channel.subscribe", "1", me, "subs"),
         ("channel.subscription.message", "1", me, "resubs"),
@@ -155,6 +160,16 @@ class EventMapper:
             return self.chat(ev, message_ts)
         if sub_type == "channel.chat.notification":
             return self.chat_notice(ev, message_ts)
+        if sub_type == "channel.chat.message_delete":
+            return event(EventKind.CHAT_DELETE, self.user(ev, "target_user"),
+                         {"message_id": f"twitch-chat-{ev.get('message_id')}"})
+        if sub_type == "channel.chat.clear_user_messages":
+            target = ev.get("target_user_id")
+            if not target:
+                return None
+            return event(EventKind.CHAT_CLEAR, self.user(ev, "target_user"), {"user_id": str(target)})
+        if sub_type == "channel.chat.clear":
+            return event(EventKind.CHAT_CLEAR, None, {})
         if sub_type == "channel.follow":
             return event(EventKind.FOLLOW, self.user(ev), {}, ev.get("followed_at"))
         if sub_type == "channel.subscribe":
@@ -258,8 +273,14 @@ class EventMapper:
             }
         if ev.get("cheer"):
             payload["bits"] = ev["cheer"].get("bits")
-        badges = [b["set_id"] for b in ev.get("badges") or [] if b.get("set_id")]
-        user = self.user(ev, "chatter_user", badges=badges, color=ev.get("color") or None)
+        if ev.get("message_type") == "channel_points_highlighted":
+            payload["highlighted"] = True
+        raw_badges = [b for b in ev.get("badges") or [] if b.get("set_id")]
+        user = self.user(
+            ev, "chatter_user", color=ev.get("color") or None,
+            badges=[b["set_id"] for b in raw_badges],
+            badge_ids=[f"{b['set_id']}/{b.get('id') or '1'}" for b in raw_badges],
+        )
         return HubEvent(
             id=f"twitch-chat-{ev.get('message_id')}", ts=_ts(message_ts), platform=Platform.TWITCH,
             kind=EventKind.CHAT, user=user, payload=payload,
@@ -287,6 +308,7 @@ class TwitchConnector(Connector):
         self.is_live = is_live
         self.url = os.environ.get("STREAM_HUB_TWITCH_EVENTSUB_URL", EVENTSUB_URL)
         self.bttv = BttvEmotes(auth.http)
+        self.badges = TwitchBadges(auth)
         self.mapper = EventMapper(lambda: _names(self.settings.chat.bot_names), self._bttv)
         self._seen: OrderedDict[str, None] = OrderedDict()
         self.missing: list[str] = []  # what isn't subscribed, for the status detail
@@ -318,12 +340,19 @@ class TwitchConnector(Connector):
             await self.bttv.load(user_id)
             await asyncio.sleep(REFRESH_SECONDS)
 
+    async def _keep_badges_fresh(self, user_id: str) -> None:
+        while True:
+            if await self.badges.load(user_id):
+                await self.bus.notify("twitch.badges", {"images": self.badges.images})
+            await asyncio.sleep(BADGE_REFRESH_SECONDS)
+
     # ----- connection -------------------------------------------------------
 
     async def run(self) -> None:
         _, tokens = self.auth.require()
         ws = await connect(self.url, max_size=2**20)
         bttv = asyncio.create_task(self._keep_bttv_fresh(tokens.user_id), name="twitch-bttv")
+        badges = asyncio.create_task(self._keep_badges_fresh(tokens.user_id), name="twitch-badges")
         try:
             welcome = await self._read_welcome(ws)
             session = welcome["payload"]["session"]
@@ -333,9 +362,10 @@ class TwitchConnector(Connector):
             await self.connected(self._detail(tokens.display_name or tokens.login))
             await self._process(ws, keepalive)
         finally:
-            bttv.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await bttv
+            for task in (bttv, badges):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
             with contextlib.suppress(Exception):
                 await ws.close()
 

@@ -150,7 +150,13 @@ export function AccountsPanel({ status, then = 'settings' }: { status?: Connecto
               </p>
             </>
           ) : (
-            <p className="muted small">Connect from the streaming PC. Twitch only returns to this PC's address.</p>
+            location.hostname.endsWith('.localhost') ? (
+              <p className="muted small">
+                Twitch only returns to <a href={`http://localhost:${location.port}/${location.hash}`}>localhost</a>, so connect from there.
+              </p>
+            ) : (
+              <p className="muted small">Connect from the streaming PC. Twitch only returns to this PC's address.</p>
+            )
           )}
         </li>
       </ol>

@@ -15,6 +15,12 @@ broadcasts it on the bus:
 
 - ``obs``:        the whole state, on every change that matters to the dashboard
 - ``obs.stats``:  stats and warnings, every ``stats_interval_seconds``
+
+The stream time is counted from when the stream started rather than taken
+from OBS's ``outputTimecode``, which is derived from frame counts and can run
+several times too fast (e.g. with multitrack "Enhanced Broadcasting"). If OBS
+was already streaming when Stream Hub connected, the start is when the
+platforms went live, else OBS's reported duration.
 - ``obs.meter``:  the mic level, at most 10 times a second
 
 OBS changes don't become feed events: scene switches and mute toggles would
@@ -36,7 +42,9 @@ import math
 import os
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -141,10 +149,19 @@ class ObsConnector(Connector):
     name = "obs"
     # Not using ``watches``: threshold and mic changes apply live without reconnecting.
 
-    def __init__(self, bus: EventBus, status: StatusRegistry, settings: SettingsService, secrets: SecretStore) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        status: StatusRegistry,
+        settings: SettingsService,
+        secrets: SecretStore,
+        live_since: Callable[[], datetime | None] = lambda: None,
+    ) -> None:
         super().__init__(bus, status)
         self.settings = settings
         self.secrets = secrets
+        self.live_since = live_since  # when the platforms went live, for a stream already running
+        self.stream_since: datetime | None = None
         self._ws: ClientConnection | None = None
         self._ready = False  # identified and initial state loaded
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
@@ -431,6 +448,13 @@ class ObsConnector(Connector):
         stream = await self._try("GetStreamStatus") or {}
         active = bool(stream.get("outputActive"))
         reconnecting = bool(stream.get("outputReconnecting"))
+        if not active:
+            self.stream_since = None
+        elif self.stream_since is None:
+            duration = stream.get("outputDuration")
+            self.stream_since = self.live_since() or (
+                utcnow() - timedelta(milliseconds=float(duration)) if duration is not None else utcnow()
+            )
         self.stream = {
             "active": active,
             "state": "reconnecting" if reconnecting else ("on" if active else "off"),
@@ -503,6 +527,10 @@ class ObsConnector(Connector):
     async def _ev_StreamStateChanged(self, data: dict[str, Any]) -> None:
         active = bool(data.get("outputActive"))
         state = output_state(data.get("outputState"), active)
+        if not active:
+            self.stream_since = None
+        elif self.stream_since is None:
+            self.stream_since = utcnow()
         self.stream = {"active": active, "state": state, "reconnecting": state == "reconnecting"}
 
     async def _ev_RecordStateChanged(self, data: dict[str, Any]) -> None:
@@ -601,11 +629,18 @@ class ObsConnector(Connector):
             "encoding_lag_pct": window_percent(self._samples, "encode_skipped", "encode_total"),
             "dropped_pct": window_percent(self._samples, "net_skipped", "net_total"),
             "dropped_frames": sample.net_skipped,
-            "stream_timecode": stream.get("outputTimecode") if stream else None,
+            "stream_timecode": self._stream_timecode(stream),
             "record_timecode": record.get("outputTimecode") if record else None,
         }
         self._update_warnings()
         await self._publish_stats()
+
+    def _stream_timecode(self, stream: dict[str, Any] | None) -> str | None:
+        if not stream:
+            return None
+        if self.stream_since is None:
+            return stream.get("outputTimecode")
+        return format_timecode(utcnow() - self.stream_since)
 
     def _trim_samples(self) -> None:
         if not self._samples:
@@ -708,3 +743,12 @@ def compute_warnings(
     if record.get("active") and disk is not None and disk < LOW_DISK_MB:
         out.append({"key": "disk", "text": f"Low disk space for the recording: {disk / 1024:.1f} GB left."})
     return out
+
+
+def format_timecode(elapsed: timedelta) -> str:
+    """``HH:MM:SS.mmm``, the shape of obs-websocket's ``outputTimecode``."""
+    ms = max(0, int(elapsed.total_seconds() * 1000))
+    secs, ms = divmod(ms, 1000)
+    mins, secs = divmod(secs, 60)
+    hours, mins = divmod(mins, 60)
+    return f"{hours:02d}:{mins:02d}:{secs:02d}.{ms:03d}"

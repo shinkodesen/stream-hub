@@ -86,7 +86,10 @@ class Hub:
         self.transcription = TranscriptionConnector(
             self.bus, self.status, self.settings, is_live=lambda: bool(self.sessions.live),
         )
-        self.obs = ObsConnector(self.bus, self.status, self.settings, self.secrets)
+        self.obs = ObsConnector(
+            self.bus, self.status, self.settings, self.secrets,
+            live_since=lambda: min(self.sessions.live.values(), default=None),
+        )
         self.obs_commands = ObsCommands(self.obs)  # shared by the REST API and Touch Portal
         self.commands = HubCommands(self)  # chat, Streamer.bot actions and markers, also shared
         self.touchportal = TouchPortalConnector(self)

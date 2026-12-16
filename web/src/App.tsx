@@ -61,11 +61,12 @@ function RestartBanner({ fields, connected }: { fields: string[]; connected: boo
 
 type Layout = 'auto' | 'tablet' | 'desktop'
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+const isLocalHost = (h: string) => LOCAL_HOSTS.has(h) || h.endsWith('.localhost')
 
 /** Tablet layout: on by default when the dashboard is opened from another device over the LAN. */
 function useTabletLayout(): [boolean, () => void] {
   const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem('layout') as Layout | null) ?? 'auto')
-  const tablet = layout === 'tablet' || (layout === 'auto' && !LOCAL_HOSTS.has(location.hostname))
+  const tablet = layout === 'tablet' || (layout === 'auto' && !isLocalHost(location.hostname))
   const toggle = () => {
     const next: Layout = tablet ? 'desktop' : 'tablet'
     localStorage.setItem('layout', next)

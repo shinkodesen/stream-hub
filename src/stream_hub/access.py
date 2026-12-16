@@ -5,6 +5,9 @@
   present the LAN token (``?token=`` once, then a cookie).
 - The Host header must be a loopback name, or a private IP when LAN access is
   on. This blocks DNS-rebinding attacks from web pages in your browser.
+  Loopback names include any ``*.localhost`` name, like ``stream.localhost``:
+  browsers always resolve those to this PC (RFC 6761), so they can't be
+  pointed at an attacker's server.
 """
 
 from __future__ import annotations
@@ -43,8 +46,8 @@ def host_header_allowed(host_header: str | None, lan_enabled: bool) -> bool:
         host = host[1 : host.find("]")] if "]" in host else host
     elif host.count(":") == 1:
         host = host.split(":", 1)[0]
-    host = host.lower()
-    if is_loopback(host):
+    host = host.lower().rstrip(".")
+    if is_loopback(host) or host.endswith(".localhost"):
         return True
     return lan_enabled and _is_private_ip(host)
 

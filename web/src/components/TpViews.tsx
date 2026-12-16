@@ -179,7 +179,8 @@ function VFader({ name, mul, level, muted, onSet }: { name: string; mul: number;
 /**
  * Channel strips side by side: the mic first, then the current scene's audio.
  * ?inputs=a,b,c shows exactly those audio sources instead, in that order,
- * whatever the scene.
+ * whatever the scene. ?labels=x,y,z gives them short names (same order), for
+ * a narrow tile; the mic is always "Mic".
  */
 export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: boolean; params?: URLSearchParams }) {
   const [run, error] = useAction()
@@ -191,6 +192,8 @@ export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: 
   const pinned = (params?.get('inputs') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   const others = pinned.length ? pinned.filter((n) => inputs.has(n)) : sceneAudio(obs, obs.current_scene)
   const strips = [...(mic ? [mic] : []), ...others.filter((n) => n !== mic)]
+  const short = (params?.get('labels') ?? '').split(',').map((s) => s.trim())
+  const label = (name: string) => (name === mic ? 'Mic' : short[pinned.indexOf(name)] || name)
   const micMuted = Boolean(mic && inputs.get(mic)?.muted)
 
   return (
@@ -223,7 +226,7 @@ export function TpMixer({ obs, connected, params }: { obs: ObsState; connected: 
               >
                 {muted ? '🔇' : '🔊'}
               </button>
-              <span className="tp-strip-name" title={name}>{name}</span>
+              <span className="tp-strip-name" title={name}>{label(name)}</span>
             </div>
           )
         })}

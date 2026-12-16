@@ -104,6 +104,11 @@ def test_access_rules():
     assert is_loopback("127.0.0.1") and is_loopback("::1") and not is_loopback("192.168.1.5")
     assert host_header_allowed("localhost:3000", lan_enabled=False)
     assert host_header_allowed("[::1]:3000", lan_enabled=False)
+    assert host_header_allowed("stream.localhost:3000", lan_enabled=False)
+    assert host_header_allowed("Stream.LocalHost.", lan_enabled=False)
+    assert origin_allowed("http://stream.localhost:3000", lan_enabled=False)
+    assert not host_header_allowed("localhost.evil.example:3000", lan_enabled=True)
+    assert not host_header_allowed("evillocalhost:3000", lan_enabled=True)
     assert not host_header_allowed("evil.example:3000", lan_enabled=True)
     assert not host_header_allowed("192.168.1.5:3000", lan_enabled=False)
     assert host_header_allowed("192.168.1.5:3000", lan_enabled=True)
@@ -114,6 +119,13 @@ def test_access_rules():
 def test_rejects_foreign_host_header(client: TestClient):
     r = client.get("/api/health", headers={"host": "evil.example"})
     assert r.status_code == 400
+
+
+def test_accepts_localhost_alias(client: TestClient):
+    r = client.get("/api/health", headers={"host": "stream.localhost:3000"})
+    assert r.status_code == 200
+    with client.websocket_connect("/ws", headers={"host": "stream.localhost:3000", "origin": "http://stream.localhost:3000"}) as ws:
+        assert ws.receive_json()["type"]
 
 
 def test_lan_client_needs_token(bootstrap: Bootstrap, secrets: MemorySecretStore):

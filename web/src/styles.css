@@ -372,19 +372,31 @@ html:has(.tp-view), html:has(.tp-view) body, html:has(.tp-offline), html:has(.tp
 .tp-mixer.mic-muted { border-color: var(--error); }
 .tp-mixer-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-2); padding: 0 4px; }
 .tp-mixer-alert { background: var(--error); color: #fff; font-weight: 800; border-radius: 4px; padding: 1px 6px; animation: mic-button-pulse 1.6s ease-in-out infinite; }
-.tp-strips { flex: 1; min-height: 0; display: flex; gap: 4px; }
-.tp-strip { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--surface-2); border-radius: 8px; padding: 5px 4px; }
-.tp-strip.mic { background: #0f2a1f; }
-.tp-strip.mic.muted { background: #4a1414; }
-.tp-strip-db { font-size: 11px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; }
+.tp-strips { flex: 1; min-height: 0; display: flex; gap: 3px; }
+/* Strips modelled on OBS's vertical audio mixer (Yami theme colours). */
+.tp-strip { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; background: #272a33; border: 1px solid #3c404b; border-radius: 6px; padding: 4px 3px; }
+.tp-strip.mic.muted { background: #3a1a1d; border-color: #7f2626; }
 .tp-strip-name { font-size: 11px; font-weight: 600; text-align: center; line-height: 1.15; min-height: 2.3em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tp-strip-db { font-size: 10px; color: var(--text-2); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tp-strip.muted .tp-strip-name, .tp-strip.muted .tp-strip-db { color: var(--text-3); }
-.tp-vfader { position: relative; flex: 1; min-height: 60px; align-self: center; width: 34px; border-radius: 8px; background: var(--border); touch-action: none; cursor: ns-resize; outline-offset: 2px; }
-.tp-vfader-fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 8px; background: color-mix(in srgb, var(--voice) 45%, transparent); }
-.tp-vfader.muted .tp-vfader-fill { background: color-mix(in srgb, var(--text-3) 35%, transparent); }
-.tp-vmeter { position: absolute; left: 50%; bottom: 0; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--ok); transition: height 0.08s linear; }
-.tp-vfader-knob { position: absolute; left: -4px; right: -4px; height: 12px; margin-bottom: -6px; border-radius: 4px; background: var(--voice); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
-.tp-vfader.muted .tp-vfader-knob { background: var(--text-3); }
+.tp-strip-body { flex: 1; min-height: 50px; display: flex; justify-content: center; gap: 4px; }
+.tp-meters { position: relative; display: flex; gap: 2px; padding: 4px 0; }
+.tp-meters.muted { filter: saturate(0.25) brightness(0.75); }
+/* The bar is the bright gradient; a half-black cover slides down from the top to
+   leave the level lit (bright x 0.5 = OBS's dim zone colours). Two moving parts
+   per channel, short transform glides, no extra GPU layers: light for the tablet. */
+.tp-meters:has(> .tp-meter-bar:only-child) .tp-meter-bar, .tp-scale + .tp-meter-bar:last-child { width: 10px; }
+.tp-meter-bar { position: relative; width: 6px; overflow: hidden; background: linear-gradient(to top, #4cff4c 0 66.67%, #ffff4c 66.67% 85%, #ff4c4c 85% 100%); }
+.tp-meter-cover { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); transition: transform 80ms linear; }
+.tp-meter-track { position: absolute; inset: 0; pointer-events: none; transition: transform 80ms linear; }
+.tp-meter-hold { position: absolute; top: -1px; left: 0; right: 0; height: 2px; background: rgba(255, 255, 255, 0.85); }
+.tp-scale { position: relative; width: 16px; margin-right: 1px; }
+.tp-scale span { position: absolute; right: 0; transform: translateY(50%); font-size: 8px; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tp-vfader { position: relative; flex: none; width: 22px; margin: 4px 0; touch-action: none; cursor: ns-resize; outline-offset: 2px; }
+.tp-vfader-groove { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; border-radius: 2px; background: #3c404b; overflow: hidden; }
+.tp-vfader-fill { position: absolute; left: 0; right: 0; bottom: 0; background: #476be0; }
+.tp-vfader.muted .tp-vfader-fill { background: #5d6170; }
+.tp-vfader-knob { position: absolute; left: 50%; width: 18px; margin-left: -9px; height: 10px; margin-bottom: -5px; border-radius: 3px; background: #e4e4e8; border: 1px solid #8a8f9c; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 .tp-mute { height: 34px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 16px; padding: 0; }
 .tp-mute.on { background: var(--error); border-color: var(--error); }
 
@@ -426,12 +438,56 @@ html:has(.tp-view), html:has(.tp-view) body, html:has(.tp-offline), html:has(.tp
   .tp-mixer-head { font-size: 10px; padding: 0 2px; }
   .tp-mixer-alert { font-size: 9px; padding: 0 3px; }
   .tp-strips { gap: 2px; }
-  .tp-strip { padding: 3px 1px; gap: 3px; border-radius: 6px; }
-  .tp-strip-db { font-size: 9px; letter-spacing: -0.3px; }
-  .tp-vfader { width: 70%; max-width: 26px; min-height: 40px; border-radius: 6px; }
-  .tp-vfader-fill { border-radius: 6px; }
-  .tp-vfader-knob { left: -3px; right: -3px; height: 10px; margin-bottom: -5px; }
-  .tp-vmeter { width: 4px; margin-left: -2px; }
-  .tp-strip .tp-mute { height: 28px; font-size: 12px; border-radius: 6px; }
+  .tp-strip { padding: 3px 1px; gap: 2px; border-radius: 4px; }
+  .tp-strip-db { font-size: 8px; letter-spacing: -0.3px; }
+  .tp-unit { display: none; }
+  .tp-strip-body { gap: 1px; }
+  .tp-meters { gap: 1px; }
+  .tp-meter-bar { width: 3px; }
+  .tp-vfader { width: 14px; }
+  .tp-vfader-groove { width: 3px; margin-left: -1.5px; }
+  .tp-vfader-knob { width: 12px; margin-left: -6px; height: 8px; margin-bottom: -4px; }
+  .tp-strip .tp-mute { height: 26px; font-size: 12px; border-radius: 4px; }
   .tp-strip-name { font-size: 10px; line-height: 1.1; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.2px; }
 }
+
+/* Short mixer (a 1-cell-tall Touch Portal web view): one-line names, small mute
+   buttons and no dB scale, so the faders keep as much height as possible. */
+@media (max-height: 220px) {
+  .tp-view.tp-mixer { padding: 2px; gap: 2px; }
+  .tp-mixer-head { font-size: 9px; line-height: 1.2; }
+  .tp-strip { padding: 2px 2px 3px; gap: 1px; }
+  .tp-strip-name { font-size: 10px; min-height: 0; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
+  .tp-strip-db { font-size: 8px; }
+  .tp-strip-body { min-height: 0; }
+  .tp-scale { display: none; }
+  .tp-meters, .tp-vfader { margin-top: 3px; margin-bottom: 3px; padding: 0; }
+  .tp-strip .tp-mute { height: 22px; font-size: 11px; border-radius: 4px; }
+}
+
+/* Horizontal mixer (?layout=h): one row per source, like OBS's horizontal
+   mixer: name, then the meter above a horizontal fader, the dB, and mute. */
+.tp-mixer.horiz .tp-strips { flex-direction: column; gap: 2px; }
+.tp-mixer.horiz .tp-strip { flex-direction: row; align-items: center; gap: 6px; padding: 0 4px; min-height: 0; }
+.tp-mixer.horiz .tp-strip-name { order: 1; flex: 0 0 64px; text-align: left; min-height: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.tp-mixer.horiz .tp-strip-body { order: 2; flex: 1; min-width: 0; min-height: 0; flex-direction: column; justify-content: center; gap: 1px; align-self: stretch; }
+.tp-mixer.horiz .tp-strip-db { order: 3; flex: 0 0 38px; text-align: right; font-size: 10px; }
+.tp-mixer.horiz .tp-mute { order: 4; flex: 0 0 30px; height: calc(100% - 4px); max-height: 26px; font-size: 12px; border-radius: 4px; }
+.tp-mixer.horiz .tp-meters { flex-direction: column; padding: 0 5px; margin: 0; gap: 1px; }
+.tp-mixer.horiz .tp-meter-bar { width: auto !important; height: 4px; background: linear-gradient(to right, #4cff4c 0 66.67%, #ffff4c 66.67% 85%, #ff4c4c 85% 100%); }
+.tp-mixer.horiz .tp-meter-hold { top: 0; bottom: 0; left: -1px; right: auto; width: 2px; height: auto; }
+.tp-mixer.horiz .tp-meters .tp-meter-bar:only-child { height: 5px; }
+.tp-vfader.horiz { width: auto; height: 14px; margin: 0; cursor: ew-resize; }
+.tp-vfader.horiz .tp-vfader-groove { top: 50%; bottom: auto; left: 5px; right: 5px; width: auto; height: 4px; margin: -2px 0 0; }
+.tp-vfader.horiz .tp-vfader-fill { top: 0; bottom: 0; right: auto; }
+.tp-vfader.horiz .tp-vfader-knob { top: 50%; bottom: auto; width: 10px; height: 14px; margin: -7px 0 0 -5px; }
+.tp-vfader.horiz .tp-vfader-groove, .tp-vfader.horiz .tp-vfader-knob { transform: none; }
+.tp-vfader.horiz { margin: 0 5px; }
+.tp-vfader.horiz .tp-vfader-groove { left: 0; right: 0; }
+.tp-mixer.horiz .tp-strip { border: 0; border-radius: 0; background: transparent; }
+.tp-mixer.horiz .tp-strip.mic.muted { background: #3a1a1d; border-radius: 4px; }
+.tp-mixer.horiz .tp-strip.mic .tp-meters .tp-meter-bar { height: 8px; }
+.tp-mixer.horiz .tp-strip.mic .tp-meters .tp-meter-bar:not(:only-child) { height: 4px; }
+/* Horizontal mixer: no scene name or dB readings, the rows get the room. A muted
+   mic still shows as the red row and the tile's red border. */
+.tp-mixer.horiz .tp-mixer-head, .tp-mixer.horiz .tp-strip-db { display: none; }

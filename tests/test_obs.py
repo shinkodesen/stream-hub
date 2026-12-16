@@ -182,6 +182,9 @@ async def test_mic_meter_is_throttled(env: Env):
     assert len(env.notices["obs.meter"]) == 1  # 5 bursts within 100 ms -> one update
     meter = env.notices["obs.meter"][0]
     assert meter["input"] == "Mic/Aux" and meter["db"] == -30.0 and meter["level"] == 0.5
+    # Each channel's [magnitude, peak] in dB, for the mixer's dual meters.
+    assert meter["channels"]["Mic/Aux"] == [[-40.0, -30.0], [-40.0, -34.0]]
+    assert meter["channels"]["Desktop Audio"] == [[-6.0, -0.9]]
 
     # A named mic source wins over OBS's default.
     await env.hub.settings.update("obs", {"mic_input": "desktop audio"})

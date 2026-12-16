@@ -114,6 +114,20 @@ def peak_db(levels: list[list[float]]) -> float | None:
     return 20 * math.log10(loudest) if loudest > 0 else None
 
 
+def _db(mul: Any) -> float | None:
+    """A linear level to dBFS, rounded for the wire; None for silence."""
+    try:
+        value = float(mul)
+    except (TypeError, ValueError):
+        return None
+    return round(20 * math.log10(value), 1) if value > 0 else None
+
+
+def channel_dbs(levels: list[list[float]]) -> list[list[float | None]]:
+    """[magnitude dB, peak dB] for each channel, like OBS's own meters draw them."""
+    return [[_db(ch[0]), _db(ch[1])] for ch in levels if isinstance(ch, list) and len(ch) > 1]
+
+
 def meter_level(db: float | None, floor: float = -60.0) -> float:
     """dBFS to a 0..1 bar position."""
     if db is None:
@@ -582,6 +596,8 @@ class ObsConnector(Connector):
         self._last_meter = now
         # Every audio input's level (0..1), for the mixer; the mic's also as the top-level fields.
         levels = {str(i["inputName"]): meter_level(peak_db(i.get("inputLevelsMul") or [])) for i in entries}
+        # Per channel (left, right, ...) for the mixer's OBS-style meters.
+        channels = {str(i["inputName"]): channel_dbs(i.get("inputLevelsMul") or []) for i in entries}
         entry = next((i for i in entries if i.get("inputName") == mic), None) if mic else None
         db = peak_db(entry.get("inputLevelsMul") or []) if entry else None
         await self.bus.notify(
@@ -591,6 +607,7 @@ class ObsConnector(Connector):
                 "level": meter_level(db) if entry else 0.0,
                 "db": round(db, 1) if db is not None else None,
                 "levels": levels,
+                "channels": channels,
             },
         )
 

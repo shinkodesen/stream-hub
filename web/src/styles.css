@@ -418,3 +418,20 @@ html:has(.tp-view), html:has(.tp-view) body, html:has(.tp-offline), html:has(.tp
 .deck-swatch { width: 28px; height: 28px; border-radius: 6px; border: 2px solid transparent; cursor: pointer; }
 .deck-swatch.on { border-color: var(--text); }
 .deck-chip { width: 18px; height: 18px; border-radius: 4px; flex: none; }
+
+/* Narrow mixer (a 1-cell-wide Touch Portal web view): tighter strips, smaller text. */
+@media (max-width: 260px) {
+  .tp-mixer { border-width: 1px; }
+  .tp-view.tp-mixer { padding: 2px; gap: 2px; }
+  .tp-mixer-head { font-size: 10px; padding: 0 2px; }
+  .tp-mixer-alert { font-size: 9px; padding: 0 3px; }
+  .tp-strips { gap: 2px; }
+  .tp-strip { padding: 3px 1px; gap: 3px; border-radius: 6px; }
+  .tp-strip-db { font-size: 9px; letter-spacing: -0.3px; }
+  .tp-vfader { width: 70%; max-width: 26px; min-height: 40px; border-radius: 6px; }
+  .tp-vfader-fill { border-radius: 6px; }
+  .tp-vfader-knob { left: -3px; right: -3px; height: 10px; margin-bottom: -5px; }
+  .tp-vmeter { width: 4px; margin-left: -2px; }
+  .tp-strip .tp-mute { height: 28px; font-size: 12px; border-radius: 6px; }
+  .tp-strip-name { font-size: 10px; line-height: 1.1; overflow-wrap: normal; word-break: keep-all; letter-spacing: -0.2px; }
+}

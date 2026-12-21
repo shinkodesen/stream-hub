@@ -556,6 +556,15 @@ class TranscriptionSettings(SectionModel):
             },
         ),
     )
+    light_gpu: bool = Field(
+        False,
+        title="Lighter on the GPU (for games)",
+        description=(
+            "Uses less GPU memory and less GPU work per phrase, so games keep their frame rate: "
+            "an 8-bit model, beam size 1 and phrases of at most 15 seconds. Slightly less accurate."
+        ),
+        json_schema_extra=_meta("reconnect"),
+    )
     language: str = Field(
         "en",
         title="Language",

@@ -114,7 +114,7 @@ def load_engine(
             if gpu.get("cuda_devices"):
                 emit({"type": "loading", "detail": f"Loading {cfg.model} on the GPU (the first time downloads it)…"})
                 try:
-                    engine = factory(cfg.model, "cuda", "float16", **common)
+                    engine = factory(cfg.model, "cuda", cfg.gpu_compute_type, **common)
                     emit({"type": "stage", "stage": "gpu_warmup"})
                     engine.warm_up()
                     return engine, gpu, None

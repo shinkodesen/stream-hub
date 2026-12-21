@@ -40,6 +40,7 @@ class WorkerConfig:
     min_silence_ms: int = 500
     max_segment_seconds: int = 30
     condition_on_previous_text: bool = True
+    gpu_compute_type: str = "float16"  # "int8_float16" in the lighter GPU mode
     force_cpu: bool = False  # set by the hub after the GPU crashed the worker
     parent_pid: int | None = None  # the hub; the worker exits when it's gone
     # Test-only: run with fake audio, VAD and engine (see transcription/fakes.py).

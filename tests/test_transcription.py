@@ -182,6 +182,26 @@ async def test_thresholds_apply_live_and_worker_settings_restart(env):
     await conn.stop()
 
 
+async def test_lighter_gpu_mode(env):
+    db, bus, settings, status, *_ = env
+    await settings.update("transcription", {"enabled": True, "beam_size": 5, "max_segment_seconds": 30})
+    conn = TranscriptionConnector(bus, status, settings, worker_factory=factory([READY]))
+    await conn.start()
+    await wait_for(lambda: state(status)["state"] == "connected")
+    cfg = FakeWorker.instances[0].config
+    assert (cfg.beam_size, cfg.max_segment_seconds, cfg.gpu_compute_type) == (5, 30, "float16")
+
+    await settings.update("transcription", {"light_gpu": True})  # restarts the worker
+    await wait_for(lambda: len(FakeWorker.instances) == 2)
+    cfg = FakeWorker.instances[1].config
+    assert (cfg.beam_size, cfg.max_segment_seconds, cfg.gpu_compute_type) == (1, 15, "int8_float16")
+
+    await settings.update("transcription", {"max_segment_seconds": 10})  # shorter limits are kept
+    await wait_for(lambda: len(FakeWorker.instances) == 3)
+    assert FakeWorker.instances[2].config.max_segment_seconds == 10
+    await conn.stop()
+
+
 async def test_runs_only_while_live(env):
     db, bus, settings, status, *_ = env
     await settings.update("transcription", {"enabled": True})

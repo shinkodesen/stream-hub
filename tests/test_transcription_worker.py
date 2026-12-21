@@ -207,6 +207,12 @@ def test_engine_falls_back_to_cpu(cfg, gpu, loader, model, warned):
         assert warned in warning and "CPU" in warning
 
 
+def test_engine_uses_lighter_gpu_precision():
+    loader = Loader()
+    load_engine(WorkerConfig(gpu_compute_type="int8_float16"), lambda m: None, factory=loader, gpu_check=lambda: GPU)
+    assert loader.loaded == [("large-v3-turbo", "cuda", "int8_float16")]
+
+
 def test_engine_segment_defaults():
     assert EngineSegment(0, 1, "hi").words == []
 

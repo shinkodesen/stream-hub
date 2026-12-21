@@ -32,10 +32,12 @@ from .protocol import WorkerConfig
 log = logging.getLogger(__name__)
 
 # Settings that need the worker restarted; the rest apply live.
+LIGHT_MAX_SEGMENT_SECONDS = 15
+
 WORKER_FIELDS = frozenset(
     {
         "enabled", "input_device", "model", "device", "language", "beam_size", "vad_threshold",
-        "min_silence_ms", "max_segment_seconds", "condition_on_previous_text", "only_while_live",
+        "min_silence_ms", "max_segment_seconds", "condition_on_previous_text", "only_while_live", "light_gpu",
     }
 )
 
@@ -75,10 +77,13 @@ class TranscriptionConnector(Connector):
 
     def worker_config(self) -> WorkerConfig:
         s = self.settings.transcription
+        light = s.light_gpu  # less GPU memory and work, so games keep their frame rate
         return WorkerConfig(
             model=s.model, device=s.device, language=s.language, input_device=s.input_device,
-            beam_size=s.beam_size, vad_threshold=s.vad_threshold, min_silence_ms=s.min_silence_ms,
-            max_segment_seconds=s.max_segment_seconds, condition_on_previous_text=s.condition_on_previous_text,
+            beam_size=1 if light else s.beam_size, vad_threshold=s.vad_threshold, min_silence_ms=s.min_silence_ms,
+            max_segment_seconds=min(s.max_segment_seconds, LIGHT_MAX_SEGMENT_SECONDS) if light else s.max_segment_seconds,
+            condition_on_previous_text=s.condition_on_previous_text,
+            gpu_compute_type="int8_float16" if light else "float16",
             force_cpu=self._force_cpu,
         )
 
